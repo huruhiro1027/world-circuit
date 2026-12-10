@@ -10,6 +10,20 @@ export async function onlineRequest(path,data,signal){
   return value;
 }
 
+// Draw a little behind the server's latest position so packets are available on
+// both sides of the render time, even when a relay poll arrives late.
+export function sampleRelayPose(samples,now){
+  const time=now-320;
+  while(samples.length>2&&samples[1].at<=time)samples.shift();
+  const a=samples[0],b=samples[1];
+  if(!b||time<=a.at)return a.pose;
+  if(time>=b.at)return b.pose;
+  const fraction=(time-a.at)/(b.at-a.at);
+  const blend=i=>a.pose[i]+(b.pose[i]-a.pose[i])*fraction;
+  const angle=b.pose[3]-a.pose[3];
+  return [blend(0),blend(1),blend(2),a.pose[3]+Math.atan2(Math.sin(angle),Math.cos(angle))*fraction];
+}
+
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function gather(pc,signal){
   const until=performance.now()+7500;
@@ -102,12 +116,13 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
           for(const {pc} of s.peers.values())pc.close();
           s.peers.clear();
         }
-        if(s.running)for(const {id,pose} of room.relayPoses??[]){
+        if(s.running)for(const {id,pose,at} of room.relayPoses??[]){
           const member=room.members.find(p=>p.id===id);
           if(!member||pose[6]<=(s.relaySequence[id]??0))continue;
           s.relaySequence[id]=pose[6];
           s.progress[id]=Math.max(-1,Math.min(s.settings.laps,pose[4]));
-          opponent(member,pose);
+          const localTime=Number.isFinite(at)?s.start+(at-room.startAt):performance.now();
+          opponent(member,pose,localTime);
         }
         if(room.phase==='cancelled')throw new Error('参加者の切断または接続待ちの時間切れです。');
         if(room.phase==='lobby'&&s.phase==='done'){

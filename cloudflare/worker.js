@@ -220,7 +220,7 @@ export class Matchmaker {
       }
       const relayPoses=state.phase==='race'&&state.transport==='relay'?state.members
         .filter(p=>p!==self&&!p.dnf&&!p.left&&p.pose&&now-p.pose.at<1400)
-        .map(p=>({id:p.id,pose:p.pose.values})):undefined;
+        .map(p=>({id:p.id,pose:p.pose.values,at:p.pose.at})):undefined;
       await tx.put('room',state);
       return json({self:self.id,phase:state.phase,host:state.members[0]===self,members,signals,
         relayPoses,transport:state.transport,tally,myVote:self.vote,settings:state.settings,round:state.round,serverNow:now,startAt:state.startAt});
