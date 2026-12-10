@@ -62,7 +62,12 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
   }
   function establish(s,room){
     const self=room.members.find(p=>p.id===room.self);
-    function launch(task){void task.catch(error=>{if(session===s)stop(error.message);});}
+    function launch(task){
+      void task.catch(error=>{
+        if(session===s&&s.phase==='connecting')status('直接接続を確立できません。中継の準備を待っています…');
+        if(!s.abort.signal.aborted)console.debug('WORLD CIRCUIT ICE:',error.message);
+      });
+    }
     for(const member of room.members){
       if(member.id===room.self||s.peers.has(member.slot))continue;
       const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
@@ -86,16 +91,28 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
   }
   async function join(code,settings,profile){
     if(session)return;
-    const s={code,ticket:crypto.randomUUID(),abort:new AbortController(),peers:new Map(),progress:{},lastSend:0,sequence:0};
+    const s={code,ticket:crypto.randomUUID(),abort:new AbortController(),peers:new Map(),relaySequence:{},progress:{},lastSend:0,sequence:0};
     session=s;status('部屋に接続中…');
     try{
       let sent=performance.now();
       let room=await request(s,settings?'create':'join',{settings,...profile});
       while(session===s){
-        s.room=room;s.settings=room.settings;
+        s.room=room;s.settings=room.settings;s.transport=room.transport;
+        if(room.transport==='relay'&&s.peers.size){
+          for(const {pc} of s.peers.values())pc.close();
+          s.peers.clear();
+        }
+        if(s.running)for(const {id,pose} of room.relayPoses??[]){
+          const member=room.members.find(p=>p.id===id);
+          if(!member||pose[6]<=(s.relaySequence[id]??0))continue;
+          s.relaySequence[id]=pose[6];
+          s.progress[id]=Math.max(-1,Math.min(s.settings.laps,pose[4]));
+          opponent(member,pose);
+        }
         if(room.phase==='cancelled')throw new Error('参加者の切断または接続待ちの時間切れです。');
         if(room.phase==='lobby'&&s.phase==='done'){
           s.start=null;s.running=false;s.finished=false;s.progress={};s.lastSend=0;s.retry=0;s.sending=false;
+          s.localPose=undefined;s.relaySequence={};
           left();returned();
         }
         if(room.phase==='connecting')establish(s,room);
@@ -113,12 +130,13 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
           for(const peer of s.peers.values())peer.pc.close();
           s.peers.clear();
         }
-        await wait(800);
+        const relaying=room.phase==='race'&&room.transport==='relay'&&s.running;
+        await wait(relaying?200:800);
         if(session!==s)return;
         const ready=room.phase==='connecting'&&s.peers.size===room.members.length-1&&
           [...s.peers.values()].every(peer=>peer.channel?.readyState==='open');
         sent=performance.now();
-        room=await request(s,ready?'ready':'poll');
+        room=await request(s,ready?'ready':'poll',{relay:true,...(relaying?{pose:s.localPose}:null)});
       }
     }catch(error){
       if(session===s)stop(error.message);
@@ -165,11 +183,12 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
         status('スタートまで '+Math.ceil((s.start-now)/1000)+' 秒');
         return true;
       }
-      if(!s.running){s.running=true;status('対戦中 · '+s.settings.laps+'周');}
+      if(!s.running){s.running=true;status('対戦中 · '+s.settings.laps+'周'+(s.transport==='relay'?' · 中継接続':''));}
       s.progress[s.room.self]=progress;
       if(now-s.lastSend>=50){
         s.lastSend=now;
-        const payload=JSON.stringify([drive.x,drive.y,drive.z,drive.heading,progress,drive.u,++s.sequence]);
+        s.localPose=[drive.x,drive.y,drive.z,drive.heading,progress,drive.u,++s.sequence];
+        const payload=JSON.stringify(s.localPose);
         for(const {channel} of s.peers.values()){
           if(channel?.readyState==='open'&&channel.bufferedAmount<2048)channel.send(payload);
         }
