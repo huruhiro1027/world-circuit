@@ -1,0 +1,20 @@
+{
+  "name": "world-circuit",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "MATCHMAKER", "class_name": "Matchmaker" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Matchmaker"] }],
+  "d1_databases": [{
+    "binding": "RANKINGS",
+    "database_name": "world-circuit-rankings",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "migrations_dir": "cloudflare/migrations"
+  }]
+}

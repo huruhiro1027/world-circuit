@@ -1,0 +1,1 @@
+ALTER TABLE best_laps ADD COLUMN pp INTEGER;

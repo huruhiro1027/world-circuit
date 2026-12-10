@@ -1,0 +1,11 @@
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+Open Data Commons Open Database License 1.0
+https://opendatacommons.org/licenses/odbl/1-0/
+
+The derived coordinate database in osm-circuits.js is available under ODbL 1.0.
+It contains centerlines adapted from:
+- Fuji Speedway, OSM way 148622740
+- Tsukuba Course 2000, OSM ways 1577050071, 1577050075, 1577050074,
+  1577050082, 1577050081, 110390474, 110390472, 1577050073, 1577050072, 1577050076
+- Nürburgring Nordschleife, OSM relation 38566

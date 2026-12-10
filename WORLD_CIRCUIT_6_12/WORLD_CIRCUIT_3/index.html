@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1116">
+<link rel="icon" href="data:,">
+<title>WORLD CIRCUIT — 3D Time Trial</title>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/"}}</script>
+</head>
+<body>
+<header><div class="brand"><span class="flag"></span><div><strong>WORLD CIRCUIT</strong><small>3D TIME TRIAL</small></div></div><div class="toolbar"><button id="homeBack">ホーム</button><button id="openPaddock" class="accent">ピットメニュー</button><button id="onlineMatch" hidden>オンライン対戦</button><button id="openRanking">ランキング</button><button id="keySettings">操作設定</button><button id="sirenDrive" type="button" hidden>サイレン OFF</button><button id="sound"><span>音声を有効化</span> <kbd>M</kbd></button>
+<label>サーキット<select id="track"></select></label><label>天候<select id="weather"><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
+<button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
+<main id="stage">
+<section id="homeScreen" aria-labelledby="homeTitle">
+  <div class="homeInner"><div class="flag"></div><h1 id="homeTitle">WORLD<br>CIRCUIT</h1>
+    <div class="modeCards">
+      <button id="homeSolo"><strong>タイムアタック</strong><span>1人で走行・毎周計測</span></button>
+      <button id="homeMulti"><strong>オンライン対戦</strong><span>2〜8人・部屋コードで参加</span></button>
+    </div>
+  </div>
+</section>
+<div id="viewport"></div>
+<div id="replayTransport" hidden>
+  <button id="pauseReplay">一時停止</button>
+  <label>再生位置<input id="replaySeek" type="range" min="0" max="0" step=".1" value="0"></label>
+  <select id="replayCamera" aria-label="リプレイ視点"><option value="tv">定点カメラ</option><option value="chase">追従カメラ</option></select>
+  <button id="stopReplay">終了</button>
+</div>
+<div id="touchDrive" hidden>
+  <div class="touchShifts"><button data-drive-action="down" aria-label="シフトダウン">−</button><button data-drive-action="up" aria-label="シフトアップ">＋</button><button data-drive-action="reverse" aria-label="前進と後退を切替">D / R</button></div>
+  <div><button data-input="left">◀</button><button data-input="right">▶</button></div>
+  <div><button data-input="handbrake">SIDE</button><button data-input="brake">BRAKE</button><button data-input="throttle">GAS</button></div>
+</div>
+<section id="raceHud">
+<div id="rollingStatus" hidden>ローリングスタート・80 km/h制限中</div><div id="ghostStatus" hidden></div><div id="spectatorStatus" hidden>観戦モード · 全員のゴールを待っています</div>
+<div id="onlineHud" role="status" hidden></div>
+
+<div id="sonicNotice" role="status" hidden>音を置き去りにしたようだ、、、</div>
+<div class="session"><div id="courseName"></div><span id="trackDetail"></span><aside id="racePositions" hidden><h2 id="positionsTitle">走行順位</h2><ol id="positionRows"></ol></aside></div>
+<div id="raceContext" class="raceContext"></div><div class="timing"><span>LAP <b id="lap">01</b></span><span>TIME <b id="time">0:00.000</b></span><span>BEST <b id="best">–</b></span></div>
+<div class="controls" id="drivingKeys"></div>
+<div class="dashboard"><div id="cameraName">CHASE</div><canvas id="gauges" width="640" height="264" aria-label="速度・回転数・Gメーター"></canvas><div id="gLoads" class="sr-only"></div><div id="km" class="sr-only">000</div><div id="powerHud" class="sr-only"></div><div id="assistHud" aria-label="走行インジケーター">
+<span id="lampMode" class="modeLamp">AT</span>
+<span id="lampAbs" class="indicator" title="ABS">ABS</span>
+<span id="lampTcs" class="indicator" title="トラクションコントロール">TCS</span>
+<span id="lampEsc" class="indicator" title="横滑り防止">ESC</span>
+<span id="lampLaunch" class="indicator" title="ローンチコントロール">LAUNCH</span>
+<span id="lampLimit" class="indicator" title="速度リミッター">LIMIT</span>
+<span id="lampRev" class="indicator" title="レブリミッター">REV</span>
+</div><div id="surface"></div><div id="tireTemps"></div>
+<span id="replayPedalsStatus" hidden></span><div id="pedals"><span id="steerReadout">舵角 0.0°</span><label>GAS <meter id="gasInput" min="0" max="1" value="0"></meter><output id="gasPercent">0%</output></label><label>BRK <meter id="brakeInput" min="0" max="1" value="0"></meter><output id="brakePercent">0%</output></label></div>
+<div id="slip"></div></div>
+<div class="route"><canvas id="map" width="452" height="312" aria-label="コースマップ"></canvas><span id="trackLength"></span><a id="osmCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a></div>
+</section>
+<section id="garage" hidden aria-label="ガレージ">
+<div class="garageTop"><h1>ガレージ</h1><div class="garageActions">
+<button id="previewEngine">エンジン音を試聴</button>
+<button class="tuningReset">性能調整を初期化</button>
+<button id="closeGarage" class="accent">走行に戻る</button></div></div>
+<aside class="garageSummary">
+<div class="preview"><span>ドラッグで回転 · ホイールでズーム</span></div>
+<h2 id="garageVehicle"></h2><div id="specs" class="specs"></div>
+<label>おすすめカスタムの上限PP<select id="presetPP"></select></label>
+<div class="roomActions"><button data-pp-preset="grip">グリップ</button><button data-pp-preset="normal">ノーマル</button><button data-pp-preset="straight">直線番長</button></div>
+<p id="presetStatus" role="status"></p>
+<div class="garageDyno"><h3>出力・トルク曲線</h3>
+<canvas class="dyno" width="610" height="245" aria-label="エンジン出力とトルク曲線"></canvas></div>
+</aside>
+<div class="garageEditor"><nav class="garageNav" aria-label="ガレージ設定">
+<a href="#garageAppearance">外観</a><a href="#setup-engine">エンジン</a><a href="#setup-gearbox">ミッション</a>
+<a href="#setup-chassis">駆動・車体</a><a href="#setup-suspension">足回り</a><a href="#setup-aero">空力</a><a href="#garageImport">GLB</a>
+</nav><div class="tune">
+<div id="garageAppearance"><section class="setupGroup"><h3>車種・外観</h3>
+<label>車種<select id="vehicle"></select></label>
+<label>ホイール<select id="wheels"><option value="gold">5スポーク / ゴールド</option><option value="silver">10スポーク / シルバー</option><option value="black">6スポーク / ブラック</option><option value="mesh">メッシュ / シルバー</option><option value="black5">5スポーク / ブラック</option><option value="black8">8スポーク / ブラック</option><option value="black12">12スポーク / ブラック</option></select></label>
+<label>ボディカラー<input id="paint" type="color"></label>
+<label>マフラー本数<select id="exhaustCount"><option value="auto">自動</option><option value="1">1本</option><option value="2">2本</option><option value="3">3本</option><option value="4">4本</option></select></label>
+<label>マフラー出口<select id="exhaustLayout"><option value="auto">自動</option><option value="center">中央</option><option value="left">左側</option><option value="right">右側</option><option value="split">左右</option></select></label>
+<label id="sirenRow" hidden><input type="checkbox" id="sirenSwitch">サイレンを鳴らす</label><label>アフターファイヤーの色<input id="flameColor" type="color" value="#ff922f"></label>
+<label>車高 <output id="rideOut"></output><input id="ride" type="range" min="-45" max="40" step="1"></label>
+<label>キャンバー <output id="camberOut"></output><input id="camber" type="range" min="-8" max="0" step=".5"></label></section></div><section class="setupGroup"><h3>タイヤ・走行アシスト</h3>
+<label>タイヤ<select id="tires"><option value="street">ストリート</option><option value="sport">スポーツ</option><option value="race">レーシング</option><option value="raceSoft">レーシング・ソフト</option><option value="rain">レイン</option></select></label>
+<label>走行アシスト<select id="assist"><option value="normal">標準</option><option value="sport">弱</option><option value="off">OFF</option></select></label>
+<label class="check"><input type="checkbox" id="abs">ABS</label>
+<label class="check"><input type="checkbox" id="tcs">TCS</label>
+<label class="check"><input id="wing" type="checkbox">追加ウイング</label></section><section class="setupGroup"><h3>アップグレード</h3>
+<label>エンジン<select id="engine"><option value="0">標準</option><option value="1">ステージ 1</option><option value="2">ステージ 2</option></select></label>
+<label>軽量化<select id="weight"><option value="0">標準</option><option value="1">ステージ 1</option><option value="2">ステージ 2</option></select></label></section>
+<div class="tuningPane"></div>
+<section class="setupGroup" id="garageImport"><h3>GLB 車体・ホイール位置</h3>
+<div class="import"><label>GLB 車両<input id="model" type="file" accept=".glb,model/gltf-binary"></label><div class="grid"><label>モデルの向き<select id="yaw"><option value="0">+Z 前方</option><option value="90">−X 前方</option><option value="180">−Z 前方</option><option value="270">+X 前方</option></select></label><button id="removeModel">標準モデルに戻す</button></div><div id="notice" role="status"></div>
+<div id="bodyFit" class="grid" hidden>
+<label>車体の幅補正<select id="widthMode"><option value="match">選択車種の車幅に合わせる</option><option value="original">GLBの比率を維持</option></select></label>
+<label>車幅の微調整 <output id="modelWidthOut"></output><input id="modelWidth" type="range" min="60" max="145" step="1"></label>
+</div>
+<details id="wheelFit" hidden><summary>ホイール位置合わせ</summary>
+<label>取り付け方法<select id="wheelMode"><option value="auto">自動検出のみ</option><option value="manual">4輪を表示して手動調整</option></select></label>
+<label>調整する車軸<select id="wheelAxle"><option value="front">前輪</option><option value="rear">後輪</option></select></label>
+<div class="grid" id="wheelOffsets"></div>
+<button id="resetWheelFit" type="button">位置を初期化</button>
+</details></div>
+
+</section></div></div></section>
+<div id="error" role="alert">起動中… <br>表示が変わらない場合は、同梱の起動スクリプトとChrome / Edgeで開いてください。</div>
+</main>
+<dialog id="paddock">
+<header class="pitTitle"><div><p>WORLD CIRCUIT</p><h2>ピットメニュー</h2></div><button id="pitClose">閉じる</button></header>
+<nav class="pitNav" aria-label="ピットメニュー">
+<button id="pitGarage">ガレージ</button><button id="pitRanking">ランキング</button><button id="pitControls">操作設定</button>
+<button id="pitSound"><span>音声を有効化</span></button><button id="pitFullscreen">全画面切替</button>
+</nav>
+<div class="pitGrid">
+<section class="pitCourse">
+  <h3>コースと路面</h3>
+  <div class="coursePicker"><div><label>コース検索<input type="search" id="circuitSearch" placeholder="名称・地域"></label><div id="circuitList" aria-label="サーキット一覧"></div></div><div class="courseDetail">
+  <select id="pitTrack" hidden></select>
+  <canvas id="pitMap" width="650" height="220" aria-label="選択コースの平面図"></canvas>
+  <p id="pitCourseStats"></p>
+  <select id="pitWeather" hidden></select>
+  <div id="conditionList" aria-label="路面コンディション"></div>
+  <label>タイムアタック PPクラス<select id="pitPP"></select></label>
+  <label>ゴースト難易度<select id="ghostLevel"><option value="easy">イージー</option><option value="normal">ノーマル</option><option value="hard">ハード</option></select></label>
+  <button class="accent" id="pitDrive">走行開始 <span aria-hidden="true">↗</span></button>
+  </div></div>
+</section>
+<section class="pitReplay">
+  <h3>走行リプレイ</h3>
+  <button id="saveReplay">走行リプレイを保存</button><p id="replayCaptureStatus" role="status"></p>
+  <p id="pitStatus" role="status"></p>
+  <div id="replayList"></div>
+</section>
+</div>
+<footer class="pitOptions"><label>操作方式 <select id="inputMode"><option value="keyboard">キーボード</option><option value="gamepad">コントローラー</option><option value="mobile">モバイル</option></select></label><button id="gyroToggle" aria-pressed="false">ジャイロ OFF</button><label>画質 <select id="graphicsMode"><option value="low">軽量</option><option value="balanced">標準</option><option value="high">高画質</option></select></label><button id="switchDirection">前進 / R</button></footer>
+</dialog>
+<dialog id="roomDialog">
+  <div class="tuningHeading"><h2>オンライン対戦</h2><button id="roomClose">閉じる</button></div>
+  <p id="roomStatus" role="status"></p>
+  <div id="roomChoices">
+    <form id="roomJoin"><label>部屋コード<input id="roomCode" required maxlength="6" pattern="[A-HJ-NP-Za-hj-np-z2-9]{6}" autocomplete="off"></label><button>参加</button></form>
+    <form id="roomCreate">
+      <h3>部屋を作成</h3>
+      <div class="grid">
+        <label>未投票時のサーキット<select id="roomTrack"></select></label><label>天候<select id="roomWeather"></select></label>
+        <label>最大人数<input id="roomCapacity" type="number" min="2" max="8" value="8" required></label>
+        <label>参加上限 PP<select id="roomPP"></select></label>
+        <label>周回数<input id="roomLaps" type="number" min="1" max="10" value="1" required></label>
+      </div>
+      <label class="check"><input id="roomRules" type="checkbox"> レギュレーションあり</label>
+      <fieldset id="roomRuleFields" hidden disabled>
+        <legend>車両・走行ルール</legend>
+        <div class="grid">
+        <label>最低総重量 kg（0＝制限なし）<input id="roomWeight" type="number" min="0" max="5000" value="0" required></label>
+        <label>速度上限 km/h（0＝制限なし）<input id="roomSpeed" type="number" min="0" max="2000" value="0" required></label>
+        <label>駆動方式<select id="roomDrive"><option value="any">自由</option><option>FF</option><option>FR</option><option>MR</option><option>RR</option><option>AWD</option></select></label>
+        </div>
+        <fieldset id="roomTires"><legend>使用できるタイヤ</legend>
+          <label class="check"><input type="checkbox" value="street" checked>ストリート</label>
+          <label class="check"><input type="checkbox" value="sport" checked>スポーツ</label>
+          <label class="check"><input type="checkbox" value="race" checked>レーシング</label>
+          <label class="check"><input type="checkbox" value="raceSoft" checked>レーシング・ソフト</label>
+          <label class="check"><input type="checkbox" value="rain" checked>レイン</label>
+        </fieldset>
+        <label class="check"><input id="roomNoAssists" type="checkbox"> アシスト・ABS・TCS禁止</label>
+        <label class="check"><input id="roomTrackLimits" type="checkbox" checked> コース外走行でラップ無効</label>
+      </fieldset>
+      <button class="accent">作成</button>
+    </form>
+  </div>
+  <section id="roomLobby" hidden><p id="roomSummary"></p><ol id="roomRoster"></ol>
+  <div class="grid"><label>対戦プレイヤー名<input id="roomPlayerName" maxlength="32" placeholder="プレイヤー名"></label>
+  <label>希望天候<select id="roomPlayerWeather"><option value="">選択してください</option><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
+  <label>スタート方法<select id="roomStartMode"><option value="standing">スタンディング</option><option value="rolling">ローリング（80 km/h）</option></select></label></div>
+  <form id="roomVote" hidden><label>コース投票<select id="roomVoteTrack"></select></label><button id="roomVoteButton">投票する</button></form>
+  <p id="roomVoteResult"></p><div class="roomActions"><button id="roomGarage">ガレージ</button><button id="roomReady" class="accent">準備OK</button><button id="roomStart" class="accent" hidden>対戦開始</button></div></section>
+</dialog>
+<dialog id="rankingDialog">
+<div class="tuningHeading"><h2>ラップタイムランキング</h2><button id="closeRanking">閉じる</button></div>
+<div class="rankingFilters"><label>走行プレイヤー<select id="racePlayer"></select></label>
+<form id="playerForm"><label>プレイヤー追加<input id="playerName" maxlength="24" required></label><button>追加</button></form>
+<label>レギュレーション<select id="raceRegulation"></select></label></div>
+<p id="ruleDescription"></p><p id="rankingScope"></p>
+<label id="rankingOnlineLabel" class="check" hidden><input id="rankingOnline" type="checkbox"> オンラインランキング（自己申告）</label>
+<div class="rankingTable"><table><thead><tr><th>順位</th><th>名前</th><th>タイム</th><th>車種</th><th>PP</th></tr></thead><tbody id="rankingRows"></tbody></table></div>
+</dialog>
+<dialog id="keyConfig">
+<div class="tuningHeading"><h2>操作キー設定</h2><button class="keysClose">閉じる</button></div>
+<p class="keyStatus" role="status"></p>
+<div id="keyboardBindings" class="keyRows"></div>
+<footer><button class="keysReset">キーボード配置を初期化</button></footer>
+<details class="padHelp">
+<summary>コントローラー</summary><p id="padStatus">未検出</p>
+<div id="padBindings" class="keyRows"></div><button id="padReset">パッド配置を初期化</button><p>左スティック：ステア ／ 右トリガー：アクセル ／ 左トリガー：ブレーキ ／ 下の表面ボタン：サイドブレーキ</p>
+<p>右・左バンパー：シフト上下 ／ 上の表面ボタン：視点 ／ 十字キー左：前進・R ／ メニュー：ガレージ ／ ビュー：再スタート</p>
+</details>
+</dialog>
+<script type="module" src="./js/main.js"></script>
+</body></html>
