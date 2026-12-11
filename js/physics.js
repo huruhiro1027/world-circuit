@@ -13,6 +13,16 @@ const friction={
 };
 const assists={off:0,sport:.45,normal:1};
 
+export function brakeAtAxle(demand,limit,slip,speed,absOn){
+  const cornering=clamp(Math.abs(slip)*4,0,1);
+  const lockThreshold=limit*(.94-.28*cornering);
+  const locked=!absOn&&speed>2&&demand>lockThreshold;
+  // Leave more of the tyre's grip available for steering while braking.
+  const absThreshold=limit*(.90-.39*cornering);
+  return {force:absOn?Math.min(demand,absThreshold):locked?Math.min(demand,limit)*.77:demand,
+    locked,active:absOn&&speed>2&&demand>absThreshold};
+}
+
 export class DrivingState {
   constructor(track) {
     this.track=track;
@@ -101,14 +111,8 @@ export class DrivingState {
     this.tcs=(tractionHelp>0||launching)&&power-frontPower-rearPower>180;
     const brakeBalance=car.brakeBalance??.64;
     const absOn=setup.abs!==false;
-    const braking=(demand,limit,slip)=>{
-      const threshold=limit*(.94-.28*Math.min(1,Math.abs(slip)*4));
-      const locked=!absOn&&speed>2&&demand>threshold;
-      return {force:absOn?Math.min(demand,threshold):locked?Math.min(demand,limit)*.77:demand,
-        locked,active:absOn&&speed>2&&demand>threshold};
-    };
-    const frontBraking=braking(pedal*brakeBalance,frontLimit,frontSlip);
-    const rearBraking=braking(pedal*(1-brakeBalance),rearLimit,rearSlip);
+    const frontBraking=brakeAtAxle(pedal*brakeBalance,frontLimit,frontSlip,speed,absOn);
+    const rearBraking=brakeAtAxle(pedal*(1-brakeBalance),rearLimit,rearSlip,speed,absOn);
     this.abs=frontBraking.active||rearBraking.active;
     this.frontLocked=frontBraking.locked;this.rearLocked=rearBraking.locked;
     const frontBrake=frontBraking.force,rearBrake=rearBraking.force;
