@@ -235,7 +235,8 @@ export class DrivingState {
       let vx=sx*this.u+cx*this.v,vz=cx*this.u-sx*this.v;
       const impact=Math.max(0,vx*nx+vz*nz);
       const scrape=1-.25*clamp(impact/8,0,1);
-      vx=(vx-1.18*impact*nx)*scrape;vz=(vz-1.18*impact*nz)*scrape;
+      const impulse=impact*(track.config.stage?1:1.18);
+      vx=(vx-impulse*nx)*scrape;vz=(vz-impulse*nz)*scrape;
       this.u=vx*sx+vz*cx;this.v=vx*cx-vz*sx;
       this.yawRate*=.6;
       contact=track.project(this.x,this.z,contact.i);

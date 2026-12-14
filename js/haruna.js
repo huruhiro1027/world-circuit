@@ -1,20 +1,22 @@
 import * as T from 'three';
 import {route} from '../data/haruna.js';
 
-const path=new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p)),false,'centripetal');
-path.arcLengthDivisions=6000;
-const steps=Math.round(path.getLength()/3.5);
-export const haruna={
-  id:'haruna_downhill_gps',name:'榛名山・ダウンヒル',location:'日本 / 群馬県 · 峠下り・片道',
-  osm:true,width:14,length:9449,stage:true,rankingCourse:33,
-  start:54,finish:54+steps
-};
-
-let cached;
-export function downhill(){
-  if(cached)return cached;
+import {route as akagiRoute} from '../data/akagi.js';
+export const haruna=stage(route,'haruna_downhill_gps','榛名山','HARUNA',9449,33);
+// Last two samples turn back across the finish runoff.
+export const akagi=stage(akagiRoute.slice(0,-2),'akagi_downhill','赤城山','AKAGI',5866,34);
+function stage(route,id,name,banner,length,rankingCourse){
+  const path=new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p)),false,'centripetal');
+  path.arcLengthDivisions=6000;
+  const steps=Math.round(path.getLength()/3.5);
+  const start=54,finish=start+steps;
+  let cached;
+  return {id,name:name+'・ダウンヒル',banner,location:'日本 / 群馬県 · 峠下り・片道',
+    osm:true,width:14,length,stage:true,rankingCourse,start,finish,
+    downhill:()=>cached??=buildLine(path,steps,start,finish)};
+}
+function buildLine(path,steps,start,finish){
   const samples=path.getSpacedPoints(steps);
-  const {start,finish}=haruna;
   // Extend tangentially for rolling grids and braking after the finish.
   const incoming=path.getTangentAt(0).setY(0).normalize();
   const outgoing=path.getTangentAt(1).setY(0).normalize();
@@ -53,7 +55,7 @@ export function downhill(){
       line.splice(0,line.length,...spaced);
     }
   }
-  cached=line;return line;
+  return line;
 }
 
 // Blend heights from nearby sections into a coarse mountain surface.

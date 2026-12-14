@@ -8,15 +8,20 @@ const {createTrack,courses}=await import('../js/track.js');
 import {DrivingState} from '../js/physics.js';
 import {buildAIGhost} from '../scripts/ghost.js';
 import {CUSTOM_VEHICLES} from '../models/catalog.js';
-const t=createTrack(courses[31]),{points,n,config,edge}=t;
+for(const index of [31,32]){
+const t=createTrack(courses[index]),{points,n,config,edge}=t;
 const {start,finish}=config;
-assert.equal(config.rankingCourse,33);
-assert(start>49&&finish<n-1&&points[start].y-points[finish].y>529);
+assert.equal(config.rankingCourse,index+2);
+assert(start>49&&finish<n-1&&points[start].y-points[finish].y>(index===31?529:401));
 let distance=0;
 for(let i=0;i<n-1;i++){
   const p=points[i];
   if(i>=start&&i<finish)distance+=edge(i).distanceTo(edge(i+1));
   for(const side of [-12.28,0,12.28]){
+    if(Math.abs(side)>0){
+      const q=edge(i,Math.sign(side)*9);
+      assert(Math.abs(t.project(q.x,q.z,i).y-q.y)<.001,"shoulder height "+i);
+    }
     const step=edge(i+1,side).sub(edge(i,side));
     assert(step.x*Math.sin(p.heading)+step.z*Math.cos(p.heading)>0,'inverted verge '+i);
   }
@@ -44,3 +49,4 @@ assert.equal(results.length,1);
 assert(results[0].valid&&state.stageDone);
 state.reset();assert(!state.stageDone&&!state.timing&&state.elapsed===0);
 console.log({distance,drop:points[start].y-points[finish].y,ghost:run.seconds});
+}

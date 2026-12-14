@@ -707,6 +707,7 @@ async function start(){
   function syncControls(){
     for(const name of ['paint','flameColor','exhaustCount','exhaustLayout','wheels','engine','weight','tires','ride','camber','yaw','assist'])$(name).value=tune[name];
     $('vehicle').value=tune.index;
+    if($('quickVehicle'))$('quickVehicle').value=tune.index;
     for(const name of ['wing','abs','tcs'])$(name).checked=tune[name];
   }
   for(const name of ['paint','wheels','engine','weight','tires','wing','ride','camber','yaw','assist']){

@@ -1,4 +1,4 @@
-import {haruna,downhill,mountainGrid} from './haruna.js';
+import {haruna,akagi,mountainGrid} from './haruna.js';
 import {referenceCourses} from '../data/reference-courses.js';
 import {terrainGrids} from '../data/terrain-grids.js';
 import * as T from 'three';
@@ -69,7 +69,7 @@ export const courses=[
       [112,88],[124,76],[124,47],[116,34],[99,34],[90,27],[90,12],
       [105,4],[123,4],[137,-9],[137,-39],[126,-54],[99,-59],[73,-59],
       [57,-52],[45,-38],[30,-35],[15,-49],[3,-50],[-3,-36],[0,-20]]},
-  haruna,
+  haruna,akagi,
 ];
 export function rng(seed) {
   return ()=> {
@@ -223,7 +223,7 @@ function circuitPath(config) {
 
 export function createTrack(config){
   const {samples,scale,origin}=config.stage
-    ?{samples:downhill(),scale:1,origin:new T.Vector3()}:circuitPath(config);
+    ?{samples:config.downhill(),scale:1,origin:new T.Vector3()}:circuitPath(config);
   const n=samples.length,open=config.straight||config.stage;
   const bridge=config.bridge?buildCrossing(samples):null;
   const h=config.width/2;
@@ -277,22 +277,28 @@ export function createTrack(config){
       :clamp(-turn*.38,-.15,.15)+.013*Math.sin(i/n*14*Math.PI)+bowl;
     return {x:point.x,z:point.z,y:elevations[i],heading,bank,turn,pitch:Math.atan2(elevations[wrap(i+1)]-elevations[wrap(i-1)],config.stage?Math.hypot(b.x-a.x,b.z-a.z)/2:config.length/n*2)};
   });
-  const banks=smoothSamples(points.map(point=>point.bank),config.id==='nur_24h'?10:4);
-  points.forEach((point,i)=>{point.bank=banks[i];});
+  const banks=smoothSamples(points.map(point=>point.bank),config.stage?8:config.id==='nur_24h'?10:4);
+  points.forEach((point,i)=>{point.bank=banks[i];if(config.stage){point.sin=Math.sin(point.heading);point.cos=Math.cos(point.heading);}});
   if(config.startFraction!==undefined){
     const offset=wrap(Math.round(config.startFraction*n));
     points=[...points.slice(offset),...points.slice(0,offset)];
   }
   // Restrict projection to the currently driven branch, including at the Suzuka crossing.
   function project(x,z,index,range=18) {
-    let best=null,dist=Infinity;
+    let best=null,dist=Infinity,matched=false;
     for(let offset=-range;offset<=range;offset++){
       const i=wrap(index+offset),a=points[i],b=points[wrap(i+1)],dx=b.x-a.x,dz=b.z-a.z;
       if(!dx&&!dz)continue;
-      const t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1);
+      let t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1);
+      // Use the same section normals as the road mesh on tight bends.
+      if(config.stage){
+        const da=(x-a.x)*a.sin+(z-a.z)*a.cos,db=(x-b.x)*b.sin+(z-b.z)*b.cos;
+        if(da>=0&&db<=0&&da>db&&Math.hypot(x-a.x,z-a.z)<16){if(!matched)dist=Infinity;matched=true;t=da/(da-db);}
+        else if(matched)continue;
+      }
       const px=a.x+dx*t,pz=a.z+dz*t, d=(x-px)**2+(z-pz)**2;
       if(d>=dist)continue;
-      const side=((x-px)*dz-(z-pz)*dx)/Math.hypot(dx,dz);
+      const side=config.stage?Math.sign((x-px)*dz-(z-pz)*dx)*Math.sqrt(d):((x-px)*dz-(z-pz)*dx)/Math.hypot(dx,dz);
       dist=d;
       const bank=lerp(a.bank,b.bank,t);
       const roadSide=clamp(side,-h-5.15,h+5.15);
@@ -368,8 +374,8 @@ export function makeTrackScene(track,materials) {
   if(config.stage)strip(-.085,.085,.023,material(0xffab28));
   for(const side of [-1,1]) {
     const pair=(a,b)=>side>0?[a,b]:[-b,-a];
-    if(!config.school)strip(...pair(h,h+1.4),-.017,config.stage?dark:green);
-    if(!config.school)strip(...pair(h+1.4,rail+.25),-.035,runoff);
+    if(!config.school)strip(...pair(h,h+1.4),config.stage?0:-.017,config.stage?dark:green);
+    if(!config.school)strip(...pair(h+1.4,rail+.25),config.stage?0:-.035,runoff);
     strip(...pair(h-.22,h-.11),.018,white);
     const turn=i=>{
       const p=points[wrap(i)];
@@ -396,7 +402,7 @@ export function makeTrackScene(track,materials) {
     for(const i of [start,config.finish]){
       const band=checker();localMaps.push(band.map);
       strip(-h,h,.033,band,k=>k===i);
-      const banner=checker(i===start?'HARUNA  /  START':'FINISH');
+      const banner=checker(i===start?config.banner+'  /  START':'FINISH');
       localMaps.push(banner.map);
       const gate=mesh(new T.BoxGeometry(config.width+1,1.25,.36),banner);
       gate.position.copy(edge(i,0,5.9));gate.rotation.y=points[i].heading;
@@ -530,12 +536,12 @@ export function makeTrackScene(track,materials) {
     if(config.school){strip(...(side>0?[h,h+1.2]:[-h-1.2,-h]),-.025,shoulderGrass);continue;}
     const shoulder=(i,d)=>{
       if(config.stage){
-        const p=edge(i,side*d,-.035);
+        const p=edge(i,side*d);
         if(d>rail+.25)p.y=terrainSurface(p.x,p.z)-.6;
         return p;
       }
       if(config.id==='nur_24h'){
-        const p=edge(i,side*d,-.035);
+        const p=edge(i,side*d);
         // Stay inside the narrowest hairpin and retain an unbroken verge.
         if(d>h+5.15)p.y=lerp(p.y,terrainSurface(p.x,p.z)-.22,(d-h-5.15)/(13.4-h-5.15));
         return p;

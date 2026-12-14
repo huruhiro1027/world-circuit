@@ -85,6 +85,11 @@ export function setupTuning(garage,save){
     const quick=document.createElement('section');
     quick.className='setupGroup';quick.id='setup-quick';
     quick.innerHTML='<h3>クイックアクセス</h3>';
+    const vehicle=document.getElementById('vehicle');
+    const label=document.createElement('label'),picker=vehicle.cloneNode(true);
+    picker.id='quickVehicle';picker.value=vehicle.value;
+    picker.onchange=()=>{vehicle.value=picker.value;vehicle.dispatchEvent(new Event('change'));};
+    label.append('車種',picker);quick.append(label);
     pane.replaceChildren(quick);
     sections.forEach(([title,fields],index)=>{
       const section=document.createElement('section'),heading=document.createElement('h3');
