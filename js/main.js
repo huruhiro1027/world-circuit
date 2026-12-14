@@ -762,7 +762,22 @@ async function start(){
     $('rear').setAttribute('aria-pressed',String(on));
     $('cameraName').textContent=on?'REAR':['CHASE','FAR CHASE','BONNET'][cameraMode];
   }
-  $('rear').onclick=e=>{driveAction('rear');e.currentTarget.blur();};
+  const rearButton=$('rear');
+  rearButton.style.touchAction='none';
+  rearButton.style.userSelect='none';
+  rearButton.title='押している間だけ後方確認';
+  let rearPointer=null;
+  rearButton.onpointerdown=e=>{
+    if(e.button!==0||rearPointer!==null)return;
+    e.preventDefault();
+    rearButton.setPointerCapture(e.pointerId);
+    rearPointer=e.pointerId;
+  };
+  const releaseRear=e=>{if(e.pointerId===rearPointer)rearPointer=null;};
+  rearButton.onpointerup=rearButton.onpointercancel=rearButton.onlostpointercapture=releaseRear;
+  rearButton.oncontextmenu=e=>e.preventDefault();
+  rearButton.onclick=()=>rearButton.blur();
+  addEventListener('blur',()=>{rearPointer=null;});
   $('camera').onclick=e=>{changeCamera();e.currentTarget.blur();};
   $('reset').onclick=e=>{driveAction('restart');e.currentTarget.blur();};
   function setGarage(open){
@@ -812,7 +827,6 @@ async function start(){
     driveAction(action);
   });
   function driveAction(action){
-    if(action==='rear')rearView(!lookingBack);
     if(action==='camera')changeCamera();
     if(document.body.classList.contains('online-racing')&&action==='restart')return;
     if(action==='restart'){if(online.active)online.stop('再スタートで対戦を終了しました。');restart();}
@@ -1219,6 +1233,10 @@ async function start(){
       }
     }
     const isGarage=!$('garage').hidden;
+    if(blocked||isGarage||document.hidden)rearPointer=null;
+    const rearHeld=!blocked&&!isGarage&&!document.hidden&&
+      (rearPointer!==null||pad.rearHeld===true||(inputMode==='keyboard'&&pressed('rear')));
+    if(rearHeld!==lookingBack)rearView(rearHeld);
     const digital=action=>inputMode==='keyboard'?pressed(action):inputMode==='mobile'&&touch.pressed(action);
     if(inputMode==='keyboard'&&!blocked&&!isGarage&&document.hasFocus()&&!document.hidden){
       keyboardThrottle=rampPedal(keyboardThrottle,pressed('throttle'),dt,.48,.23);

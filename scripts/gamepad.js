@@ -50,9 +50,9 @@ export function createGamepad(status,list,reset){
       if(!p||!focused){previousPad=null;previous.clear();return {input:neutral,actions:[]};}
       const button=action=>p.buttons[bindings[action]];
       const held=new Set(defaults.slice(3).map(([action])=>action).filter(action=>button(action)?.pressed));
-      const actions=previousPad===p.index?[...held].filter(action=>!previous.has(action)):[];
+      const actions=previousPad===p.index?[...held].filter(action=>action!=='rear'&&!previous.has(action)):[];
       previousPad=p.index;previous=held;
-      return {input:{steer:axis(p.axes[0]??0),throttle:trigger(button('throttle')?.value??0),
+      return {rearHeld:held.has('rear'),input:{steer:axis(p.axes[0]??0),throttle:trigger(button('throttle')?.value??0),
         brake:trigger(button('brake')?.value??0),handbrake:Boolean(button('handbrake')?.pressed)},actions};
     }
   };
