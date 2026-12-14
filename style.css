@@ -273,7 +273,7 @@ body:has(#homeScreen:not([hidden]))>header .toolbar {display:none}
 #garage .setupGroup{min-width:0;margin:0;padding:10px;border-radius:9px;background:#101a26}
 #garage .setupGroup h3{padding-top:2px}
 #setup-quick{order:1}#setup-upgrade{order:2}#setup-tires{order:3}#setup-engine{order:4}
-#setup-gearbox{order:5}#setup-suspension{order:6}#setup-chassis{order:7}#setup-aero{order:8}
+#setup-gearbox{order:5}#setup-aero{order:6}#setup-chassis{order:7}#setup-suspension{order:8}
 #garageAppearance,#setup-yaris{order:9;grid-column:1/-1}
 #garageAppearance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #garage .engineChoices{grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))}
