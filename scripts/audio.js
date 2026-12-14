@@ -33,7 +33,7 @@ export function createEngineAudio(buttons,onAfterfire){
   let sirenPath=null,sirenSource,sirenGain;
   const sirens=new Map();
   function updateSiren(path,spatial){
-    if(path!==sirenPath){
+    if(path!==sirenPath||spatial?.seek){
       sirenPath=path;
       if(sirenSource){sirenSource.stop();sirenSource.disconnect();sirenSource=null;}
       if(path&&!sirens.has(path)){
@@ -51,10 +51,13 @@ export function createEngineAudio(buttons,onAfterfire){
     if(!sirenSource&&buffer){
       if(!sirenGain){sirenGain=context.createGain();sirenGain.gain.value=0;sirenGain.connect(output);}
       sirenSource=context.createBufferSource();sirenSource.buffer=buffer;sirenSource.loop=true;
-      sirenSource.connect(sirenGain);sirenSource.start();
+      sirenSource.connect(sirenGain);
+      sirenSource.start(0,(spatial.sirenOffset??0)%buffer.duration);
     }
     if(sirenSource){
-      sirenSource.playbackRate.setTargetAtTime(spatial.pitch??1,context.currentTime,.04);
+      const rate=sirenSource.playbackRate;
+      if(spatial.silent)rate.setValueAtTime(0,context.currentTime);
+      else rate.setTargetAtTime(spatial.pitch??1,context.currentTime,.04);
       sirenGain.gain.setTargetAtTime(spatial.silent?0:.38*(spatial.volume??1),context.currentTime,.026);
     }
   }

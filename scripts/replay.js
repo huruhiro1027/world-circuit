@@ -20,13 +20,19 @@ export function loadReplays(storage){
     },
     get duration(){return frames.length>=2?(frames.length-1)*interval:previous?.duration??0;},
     get source(){return frames.length>=2?'current':previous?'previous':null;},
-    capture(dt,drive,input,metadata){
+    capture(dt,drive,input,metadata,sirenOn){
       if(frames.length>=maxFrames)return;
       clock+=dt;
       if(frames.length&&clock<interval)return;
       clock=frames.length?clock-interval:0;
       if(!frames.length&&metadata)currentMeta=metadata();
-      frames.push(fields.map(key=>Math.round((drive[key]??0)*1000)/1000).concat(drive.contact.i,+drive.reverse,input?.throttle??0,input?.brake??0));
+      const frame=fields.map(key=>Math.round((drive[key]??0)*1000)/1000).concat(drive.contact.i,+drive.reverse,input?.throttle??0,input?.brake??0);
+      // Store activation time so seeking and reduced-rate clips keep the loop phase.
+      if(sirenOn!==undefined){
+        const prior=frames.at(-1)?.[fields.length+4]??-1;
+        frame.push(sirenOn?(prior>=0?prior:frames.length*interval):-1);
+      }
+      frames.push(frame);
     },
     snapshot(){return {frames:frames.slice(),duration:(frames.length-1)*interval};},
     save(){
@@ -47,7 +53,7 @@ export function loadReplays(storage){
   };
 }
 export function applyReplay(clip,time,drive,track){
-  const index=Math.min(clip.frames.length-1,Math.max(0,time/(clip.interval??interval)));
+  const index=Math.min(clip.frames.length-1,Math.max(0,time/(clip.interval??interval)+1e-9));
   const a=clip.frames[Math.floor(index)],b=clip.frames[Math.min(clip.frames.length-1,Math.ceil(index))];
   const f=index%1;
   fields.forEach((key,i)=>{
@@ -59,5 +65,6 @@ export function applyReplay(clip,time,drive,track){
   drive.contact=track.project(drive.x,drive.z,a[fields.length],6);
   drive.reverse=Boolean(a[fields.length+1]);
   const pedal=i=>(a[i]??0)+((b[i]??0)-(a[i]??0))*f;
-  return {throttle:pedal(fields.length+2),brake:pedal(fields.length+3),recorded:a.length>fields.length+2};
+  const start=a[fields.length+4]??(clip.tune?.sirenOn?0:-1);
+  return {sirenOn:start>=0,sirenOffset:Math.max(0,time-start),throttle:pedal(fields.length+2),brake:pedal(fields.length+3),recorded:a.length>fields.length+2};
 }

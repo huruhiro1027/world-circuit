@@ -1176,7 +1176,7 @@ async function start(){
     replayControls.hidden=true;
   }
   $('stopReplay').onclick=stopReplay;
-  $('replaySeek').oninput=e=>{if(playback)playback.time=Number(e.target.value);cameraReady=false;};
+  $('replaySeek').oninput=e=>{if(playback){playback.time=Number(e.target.value);playback.seek=true;}cameraReady=false;};
   $('pauseReplay').onclick=()=>{
     if(!playback)return;
     if(playback.time>=playback.clip.duration)playback.time=0;
@@ -1209,7 +1209,10 @@ async function start(){
     map.draw(drive);
     const spatial=trackside?passbyAudio(roadCar.root.position,camera.position,drive.heading,drive.u,drive.v):{};
     spatial.silent=playback.paused;
-    spatial.siren=tune.sirenOn?carSpec.siren:null;
+    spatial.siren=pedals.sirenOn?carSpec.siren:null;
+    spatial.sirenOffset=pedals.sirenOffset;
+    spatial.seek=playback.seek;
+    playback.seek=false;
     spatial.sonic=updateSonicNotice();
     const rev=drive.rpm||carSpec.engine.idle;
     const load=Math.min(.85,Math.abs(drive.u)/65+.18);
@@ -1333,7 +1336,7 @@ async function start(){
         }
         if(Math.abs(drive.u)>.05||Math.abs(drive.v)>.05||drive.timing)
           replays.capture(1/120,drive,input,()=>({
-            route:routeIndex,weather,tune:structuredClone(tune),layoutVersion:track.config.layoutVersion??1}));
+            route:routeIndex,weather,tune:structuredClone(tune),layoutVersion:track.config.layoutVersion??1}),carSpec.siren?Boolean(tune.sirenOn):undefined);
         if(!online.active&&drive.timing){
           if(!started)lapReplay.reset();
           lapReplay.capture(1/120,drive,input);

@@ -244,10 +244,17 @@ export function makeCar(v,tune,imported=null) {
     if(v.id==='police-21'){
       // Align the wheel contact plane and axle midpoints of the supplied mesh.
       oriented.rotation.set(...[-.56,-4.52,-.28].map(T.MathUtils.degToRad),'ZXY');
+    }else if(v.id==='mcdelivery'){
+      oriented.rotation.set(...[-3.2,-8.35,-1.55].map(T.MathUtils.degToRad),'ZXY');
+      // Set the four integrated tyres on one plane on the cloned asset.
+      const up=new T.Vector3(0,1,0).applyQuaternion(oriented.quaternion.clone().invert());
+      for(const [part,dy] of [[2,-.005],[8,-.0003],[9,-.0047]]){
+        source.getObjectByName('tripo_part_'+part)?.position.addScaledVector(up,dy);
+      }
     }else oriented.rotation.y=T.MathUtils.degToRad(tune.yaw);
     oriented.add(source);
     model.add(oriented);
-    const bounds=new T.Box3().setFromObject(oriented,!v.lockedAppearance||v.id==='police-21');
+    const bounds=new T.Box3().setFromObject(oriented,!v.lockedAppearance||v.id==='police-21'||v.id==='mcdelivery');
     const size=bounds.getSize(new T.Vector3());
     if(bounds.isEmpty()||size.x<.001||size.z<.001)throw new Error('モデルの幅または奥行きが不足しています。');
     sideways=size.x>size.z*1.1;
