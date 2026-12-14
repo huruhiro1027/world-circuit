@@ -194,7 +194,7 @@ async function start(){
       $('roomChoices').hidden=true;$('roomLobby').hidden=false;
       const rules=settings.rules;
       $('roomSummary').textContent='部屋コード '+online.code+' · '+members.length+' / '+settings.capacity+'人 · '+courses[settings.course].name+
-        ' · '+conditions[settings.weather].label+' · '+settings.laps+'周 · 上限 '+(rules.maxPP?rules.maxPP+' PP':'なし')+' · 規定'+(rules.enabled?
+        ' · '+conditions[settings.weather].label+' · '+(courses[settings.course].stage?'片道1本':settings.laps+'周')+' · 上限 '+(rules.maxPP?rules.maxPP+' PP':'なし')+' · 規定'+(rules.enabled?
           'あり / 車重 '+(rules.minWeight||'自由')+' / 速度 '+(rules.maxSpeed||'自由')+
           ' / '+rules.drive+' / '+rules.tires.join(', ')+' / アシスト '+(rules.noAssists?'禁止':'自由')+
           ' / 脱輪 '+(rules.trackLimits?'判定あり':'自由'):'なし');
@@ -242,7 +242,7 @@ async function start(){
       restart();completedLaps=0;
       $('spectatorStatus').hidden=true;
       const rolling=settings.startMode==='rolling';
-      const gridIndex=track.wrap(track.n-(rolling?34:8)-Math.floor(slot/2)*(rolling?5:3));
+      const gridIndex=track.wrap((track.config.start??track.n)-(rolling?34:8)-Math.floor(slot/2)*(rolling?5:3));
       $('rollingStatus').hidden=!rolling;
       const p=track.points[gridIndex];
       const lateral=(slot%2?1:-1)*Math.min(2.1,track.h*.48);
@@ -1071,8 +1071,12 @@ async function start(){
     const point=p=>[cv.width/2+(p.x-(min.x+max.x)/2)*scale,cv.height/2+(p.z-(min.z+max.z)/2)*scale];
     ctx.clearRect(0,0,cv.width,cv.height);ctx.beginPath();
     course.points.forEach((p,i)=>i?ctx.lineTo(...point(p)):ctx.moveTo(...point(p)));
-    if(!course.config.straight)ctx.closePath();ctx.strokeStyle='#dcf777';ctx.lineWidth=3;ctx.stroke();
-    ctx.beginPath();ctx.arc(...point(course.points[0]),5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+    if(!course.config.straight&&!course.config.stage)ctx.closePath();ctx.strokeStyle='#dcf777';ctx.lineWidth=3;ctx.stroke();
+    ctx.beginPath();ctx.arc(...point(course.points[course.config.start??0]),5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+    if(course.config.stage){
+      ctx.beginPath();ctx.arc(...point(course.points[course.config.finish]),5,0,Math.PI*2);
+      ctx.fillStyle='#ff6354';ctx.fill();
+    }
     const grip={sun:1,cloud:.98,damp:.85,rain:.70}[$('pitWeather').value];
     const best=ranking.matching(course.config.name,$('pitWeather').value,race.rule)[0];
     $('pitCourseStats').textContent=course.config.length.toLocaleString('ja-JP')+' m / 高低差 '+
@@ -1311,7 +1315,7 @@ async function start(){
       const regulatedCar=speedCap?{...carSpec,speedLimiter:true,top:carSpec.speedLimiter?Math.min(speedCap,carSpec.top):speedCap}:carSpec;
       const formationCar=inRace&&room.startMode==='rolling'?{...regulatedCar,formationSpeed:80/3.6}:null;
       $('rollingStatus').hidden=!formationCar||drive.timing;
-      const progress=completedLaps+(drive.timing?Math.max(0,Math.min(.999,drive.progress/track.n)):-.01);
+      const progress=completedLaps+(drive.timing?Math.max(0,Math.min(.999,drive.progress/(track.config.stage?track.config.finish-track.config.start:track.n))):-.01);
       const countdown=online.tick(now,drive,progress);
       accumulator=countdown?0:accumulator+dt;
       if(countdown)rememberPose();
@@ -1319,6 +1323,9 @@ async function start(){
         if(accumulator<2/120)rememberPose();
         const started=drive.timing;
         const finished=drive.step(1/120,input,formationCar&&!started?formationCar:regulatedCar,tune,wet);
+        if(inRace&&finished&&track.config.stage&&rules.enabled&&rules.trackLimits&&!finished.valid){
+          online.record(true);accumulator=1/120;
+        }
         if(inRace&&finished&&(!rules.enabled||!rules.trackLimits||finished.valid)){
           completedLaps++;
           if(completedLaps>=room.laps){online.record();drive.u=0;drive.v=0;accumulator=1/120;}
@@ -1349,7 +1356,7 @@ async function start(){
         accumulator-=1/120;
       }
       if(referenceGhost){
-        const pose=!online.active?ghostPose(referenceRun,drive.timing?drive.elapsed:0):null;
+        const pose=!online.active&&!drive.stageDone?ghostPose(referenceRun,drive.timing?drive.elapsed:0):null;
         referenceGhost.root.visible=Boolean(pose);
         if(pose){referenceGhost.root.position.set(...pose.slice(0,3));referenceGhost.root.rotation.y=pose[3];}
       }
@@ -1418,7 +1425,7 @@ async function start(){
         $('lampRev').classList.toggle('active',drive.revCut);
         raceStatus();
         $('tireTemps').textContent='タイヤ温度  前 '+Math.round(drive.frontTemp??29)+'°C / 後 '+Math.round(drive.rearTemp??29)+'°C';
-        $('slip').textContent=soloResult&&now<soloResult.showUntil?'前周 '+timeText(soloResult.seconds)+(soloResult.valid?' · '+soloResult.note:' · 記録無効'):drive.endOfStraight?'終点 · Rキーでリスタート':Math.abs(drive.slip)>9&&Math.abs(drive.u)>5?'DRIFT '+Math.round(Math.abs(drive.slip))+'°':'';
+        $('slip').textContent=soloResult&&now<soloResult.showUntil?(track.config.stage?'FINISH ':'前周 ')+timeText(soloResult.seconds)+(soloResult.valid?' · '+soloResult.note:' · 記録無効'):drive.stageDone?(online.active?'FINISH':'FINISH · '+controls.primary('restart')+' で再走'):drive.endOfStraight?'終点 · Rキーでリスタート':Math.abs(drive.slip)>9&&Math.abs(drive.u)>5?'DRIFT '+Math.round(Math.abs(drive.slip))+'°':'';
       }
     }
   }
@@ -1450,9 +1457,14 @@ function setupMap(){
         const x=p.x*scale+offsetX,y=p.z*scale+offsetZ;
         if(i)path.lineTo(x,y);else path.moveTo(x,y);
       });
-      if(!track.config.straight)path.closePath();
+      if(!track.config.straight&&!track.config.stage)path.closePath();
       ink.clearRect(0,0,w,h);
       ink.lineJoin='round';ink.strokeStyle='#7f98a8';ink.lineWidth=2.7;ink.stroke(path);
+      if(track.config.stage)for(const i of [track.config.start,track.config.finish]){
+        const p=track.points[i];
+        ink.fillStyle=i===track.config.finish?'#ff6354':'#fff';
+        ink.fillRect(p.x*scale+offsetX-3,p.z*scale+offsetZ-3,6,6);
+      }
     },
     draw(state,markers=[]){
       ctx.clearRect(0,0,w,h);

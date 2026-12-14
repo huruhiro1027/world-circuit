@@ -1,3 +1,4 @@
+import {haruna,downhill,mountainGrid} from './haruna.js';
 import {referenceCourses} from '../data/reference-courses.js';
 import {terrainGrids} from '../data/terrain-grids.js';
 import * as T from 'three';
@@ -68,6 +69,7 @@ export const courses=[
       [112,88],[124,76],[124,47],[116,34],[99,34],[90,27],[90,12],
       [105,4],[123,4],[137,-9],[137,-39],[126,-54],[99,-59],[73,-59],
       [57,-52],[45,-38],[30,-35],[15,-49],[3,-50],[-3,-36],[0,-20]]},
+  haruna,
 ];
 export function rng(seed) {
   return ()=> {
@@ -176,7 +178,7 @@ function buildCrossing(samples) {
   return {low,high,offset:i=>[1-smoothstep(distance(i,high),6,47),1-smoothstep(distance(i,low),4,34)]};
 }
 
-export function createTrack(config) {
+function circuitPath(config) {
   const nodes=config.points.filter(([x,z],i,a)=>!i||Math.hypot(x-a[i-1][0],z-a[i-1][1])>.2);
   if(Math.hypot(nodes[0][0]-nodes.at(-1)[0],nodes[0][1]-nodes.at(-1)[1])<2)nodes.pop();
   const dense=[];
@@ -216,6 +218,13 @@ export function createTrack(config) {
     origin.addScaledVector(shift,1/scale);
     for(const p of samples)p.sub(shift);
   }
+  return {samples,scale,origin};
+}
+
+export function createTrack(config){
+  const {samples,scale,origin}=config.stage
+    ?{samples:downhill(),scale:1,origin:new T.Vector3()}:circuitPath(config);
+  const n=samples.length,open=config.straight||config.stage;
   const bridge=config.bridge?buildCrossing(samples):null;
   const h=config.width/2;
   const wrap=open?i=>clamp(i,0,n-1):i=>(i%n+n)%n;
@@ -230,7 +239,7 @@ export function createTrack(config) {
       return sum/total;
     });
   }
-  const elevations=smoothSamples(samples.map((_,i)=>profile(config.profile,i/(open?n-1:n))),18).map((y,i)=>{
+  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),config.stage?11:18).map((y,i)=>{
     // Spa: compress at Eau Rouge, climb through the right and crest
     // just as Raidillon opens onto Kemmel. Blend into the surveyed path.
     if(config.id==='be-1925'){
@@ -261,12 +270,12 @@ export function createTrack(config) {
     const heading=Math.atan2(b.x-a.x,b.z-a.z);
     const turn=turns[i];
     const bowl=config.carousel===undefined?0:(1-smoothstep(Math.abs(i/n-config.carousel),.0013,.0041))*.36*-Math.sign(bowlTurn);
-    const bank=open||config.school?0:config.id==='daytona_oval'
+    const bank=config.stage?clamp(-turn*.26,-.055,.055):open||config.school?0:config.id==='daytona_oval'
       ?-Math.sign(turn)*.541*smoothstep(Math.abs(turn),0,.045)
       :config.highSpeed
       ?-Math.sign(turn)*.29*smoothstep(Math.abs(turn),.002,.016)
       :clamp(-turn*.38,-.15,.15)+.013*Math.sin(i/n*14*Math.PI)+bowl;
-    return {x:point.x,z:point.z,y:elevations[i],heading,bank,turn,pitch:Math.atan2(elevations[wrap(i+1)]-elevations[wrap(i-1)],config.length/n*2)};
+    return {x:point.x,z:point.z,y:elevations[i],heading,bank,turn,pitch:Math.atan2(elevations[wrap(i+1)]-elevations[wrap(i-1)],config.stage?Math.hypot(b.x-a.x,b.z-a.z)/2:config.length/n*2)};
   });
   const banks=smoothSamples(points.map(point=>point.bank),config.id==='nur_24h'?10:4);
   points.forEach((point,i)=>{point.bank=banks[i];});
@@ -303,6 +312,8 @@ export function createTrack(config) {
 export function makeTrackScene(track,materials) {
   const {points,n,h,wrap,edge,bounds,config,bridge}=track;
   const group=new T.Group(), random=rng(n);
+  const start=config.start??0,open=config.straight||config.stage;
+  const rail=h+(config.stage?3.1:4.9);
   const localMaps=[];
   const material=(color,params={})=>new T.MeshStandardMaterial({color,...params});
   const turf=material(0x7c9e56,{map:materials.grass,roughness:1,vertexColors:true});
@@ -321,7 +332,7 @@ export function makeTrackScene(track,materials) {
   const ribbon=(make,mat,filter=()=>true)=>{
     const vertex=[],uv=[],index=[];
     const meters=config.length/n;
-    for(let i=0;i<n-(config.straight?1:0);i++){
+    for(let i=0;i<n-(open?1:0);i++){
       if(!filter(i))continue;
       const [a,b,c,d]=make(i),k=vertex.length/3;
       for(const v of [a,b,c,d])vertex.push(v.x,v.y,v.z);
@@ -337,7 +348,7 @@ export function makeTrackScene(track,materials) {
   };
   const strip=(a,b,y,m,filter)=>ribbon(i=>[edge(i,a,y),edge(i,b,y),edge(i+1,a,y),edge(i+1,b,y)],m,filter);
   const roadPositions=[],roadNormals=[],roadUV=[],roadIndices=[];
-  for(let i=0;i<=n-(config.straight?1:0);i++){
+  for(let i=0;i<=n-(open?1:0);i++){
     const left=edge(i,-h),right=edge(i,h),across=right.clone().sub(left);
     for(const [side,point,u] of [[-h,left,0],[h,right,1]]){
       const along=edge(i+1,side).sub(edge(i-1,side));
@@ -354,10 +365,11 @@ export function makeTrackScene(track,materials) {
   roadGeometry.setAttribute('uv',new T.Float32BufferAttribute(roadUV,2));
   roadGeometry.setIndex(roadIndices);
   mesh(roadGeometry,materials.road);
+  if(config.stage)strip(-.085,.085,.023,material(0xffab28));
   for(const side of [-1,1]) {
     const pair=(a,b)=>side>0?[a,b]:[-b,-a];
-    if(!config.school)strip(...pair(h,h+1.4),-.017,green);
-    if(!config.school)strip(...pair(h+1.4,h+5.15),-.035,runoff);
+    if(!config.school)strip(...pair(h,h+1.4),-.017,config.stage?dark:green);
+    if(!config.school)strip(...pair(h+1.4,rail+.25),-.035,runoff);
     strip(...pair(h-.22,h-.11),.018,white);
     const turn=i=>{
       const p=points[wrap(i)];
@@ -370,26 +382,41 @@ export function makeTrackScene(track,materials) {
       return ribbon(i=>[edge(i,l,yl),edge(i,r,yr),edge(i+1,l,yl),edge(i+1,r,yr)],
         mat,i=>turn(i)&&i%2===parity);
     };
-    if(!config.school)for(const [color,parity] of [[curbRed,0],[curbWhite,1]]){
+    if(!config.school&&!config.stage)for(const [color,parity] of [[curbRed,0],[curbWhite,1]]){
       curb(h,h+.60,.014,.082,color,parity);
       curb(h+.60,h+.95,.082,-.009,color,parity);
     }
     if(!config.school)for(const [height,depth] of [[.49,.26],[.79,.19]]) {
-      const obj=ribbon(i=>[edge(i,side*(h+4.9),height),edge(i,side*(h+4.9),height+depth),
-        edge(i+1,side*(h+4.9),height),edge(i+1,side*(h+4.9),height+depth)],steel);
+      const obj=ribbon(i=>[edge(i,side*rail,height),edge(i,side*rail,height+depth),
+        edge(i+1,side*rail,height),edge(i+1,side*rail,height+depth)],steel);
       obj.material.side=T.DoubleSide;
     }
   }
-  const line=mesh(new T.PlaneGeometry(config.width-.28,1),checker());
-  localMaps.push(line.material.map);
-  line.rotation.set(-Math.PI/2,0,points[0].heading,'YXZ');
-  line.quaternion.setFromEuler(new T.Euler(-Math.PI/2,points[0].heading,-Math.atan(points[0].bank),'YXZ'));
-  if(config.id==='nur_24h'){
-    const p=points[0];
-    line.quaternion.setFromEuler(new T.Euler(-p.pitch,p.heading,Math.atan(p.bank),'YXZ'))
-      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));
+  if(config.stage){
+    for(const i of [start,config.finish]){
+      const band=checker();localMaps.push(band.map);
+      strip(-h,h,.033,band,k=>k===i);
+      const banner=checker(i===start?'HARUNA  /  START':'FINISH');
+      localMaps.push(banner.map);
+      const gate=mesh(new T.BoxGeometry(config.width+1,1.25,.36),banner);
+      gate.position.copy(edge(i,0,5.9));gate.rotation.y=points[i].heading;
+      for(const side of [-1,1]){
+        const pole=mesh(new T.BoxGeometry(.22,6,.22),steel);
+        pole.position.copy(edge(i,side*(h+.38),3));
+      }
+    }
+  }else{
+    const line=mesh(new T.PlaneGeometry(config.width-.28,1),checker());
+    localMaps.push(line.material.map);
+    line.rotation.set(-Math.PI/2,0,points[0].heading,'YXZ');
+    line.quaternion.setFromEuler(new T.Euler(-Math.PI/2,points[0].heading,-Math.atan(points[0].bank),'YXZ'));
+    if(config.id==='nur_24h'){
+      const p=points[0];
+      line.quaternion.setFromEuler(new T.Euler(-p.pitch,p.heading,Math.atan(p.bank),'YXZ'))
+        .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));
+    }
+    line.position.copy(edge(0,0,.036));
   }
-  line.position.copy(edge(0,0,.036));
   const paintBar=(i,side,width,length,offset=0)=>{
     const bar=mesh(new T.PlaneGeometry(width,length),white);
     const p=points[wrap(i)];
@@ -400,21 +427,21 @@ export function makeTrackScene(track,materials) {
     bar.quaternion.setFromEuler(pose).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));
   };
   if(!config.straight&&!config.school)for(let slot=0;slot<8;slot++){
-    const i=n-8-Math.floor(slot/2)*3;
+    const i=(start||n)-8-Math.floor(slot/2)*3;
     const lane=Math.min(2.1,h*.48),side=(slot%2?1:-1)*lane;
     const half=Math.min(1.2,lane*.82);
     paintBar(i,side-half,.12,5.6);
     paintBar(i,side+half,.12,5.6);
     paintBar(i,side,half*2+.1,.12,-2.8);
   }
-  for(let j=0;!config.school&&j<11;j++){
+  for(let j=0;!config.school&&!config.stage&&j<11;j++){
     const i=-2-j*2,side=(j%2?1:-1)*h*.47;
     paintBar(i,side,2.1,.14);
     paintBar(i,side-1.0,.13,1.55);
     paintBar(i,side+1.0,.13,1.55);
   }
   const pitPavement=material(0x6f767b,{map:materials.asphalt,roughness:.87});
-  const pitSection=i=>!config.school&&(i>n-34||i<13);
+  const pitSection=i=>!config.school&&!config.stage&&(i>n-34||i<13);
   strip(h+5.25,h+8.0,-.012,pitPavement,pitSection);
   strip(h+5.28,h+5.42,.007,white,pitSection);
 
@@ -433,7 +460,7 @@ export function makeTrackScene(track,materials) {
     }
     return result;
   }
-  const grid=terrainGrids[config.terrainId??config.id];
+  const grid=config.stage?mountainGrid(points,bounds):terrainGrids[config.terrainId??config.id];
   const pad=480,size=bounds.getSize(new T.Vector3()),dx=size.x+pad*2,dz=size.z+pad*2;
   const nx=Math.min(360,Math.ceil(dx/6)),nz=Math.min(360,Math.ceil(dz/6));
   const margin=Math.hypot(dx/nx,dz/nz);
@@ -502,6 +529,11 @@ export function makeTrackScene(track,materials) {
   for(const side of [-1,1]){
     if(config.school){strip(...(side>0?[h,h+1.2]:[-h-1.2,-h]),-.025,shoulderGrass);continue;}
     const shoulder=(i,d)=>{
+      if(config.stage){
+        const p=edge(i,side*d,-.035);
+        if(d>rail+.25)p.y=terrainSurface(p.x,p.z)-.6;
+        return p;
+      }
       if(config.id==='nur_24h'){
         const p=edge(i,side*d,-.035);
         // Stay inside the narrowest hairpin and retain an unbroken verge.
@@ -513,7 +545,7 @@ export function makeTrackScene(track,materials) {
       return p;
     };
     const clear=i=>!bridge||Math.abs(i-bridge.high)>13;
-    const bands=config.id==='nur_24h'?[[h+5.15,12],[12,13.4]]:[[h+5.16,h+8],[h+8,h+12],[h+12,h+19]];
+    const bands=config.stage?[[rail+.25,12.28]]:config.id==='nur_24h'?[[h+5.15,12],[12,13.4]]:[[h+5.16,h+8],[h+8,h+12],[h+12,h+19]];
     for(const [inner,outer] of bands){
       const a=side>0?inner:outer,b=side>0?outer:inner;
       ribbon(i=>[shoulder(i,a),shoulder(i,b),shoulder(i+1,a),shoulder(i+1,b)],shoulderGrass,clear);
@@ -533,12 +565,12 @@ export function makeTrackScene(track,materials) {
   const woodland=!config.school&&!config.highSpeed&&!config.straight;
   for(let i=0;i<n;i+=3){
     for(const side of [-1,1]){
-      const feet=edge(i,side*(h+4.93),.55);
+      const feet=edge(i,side*(rail+.03),.55);
       if(!config.school)instance('posts',cube,steel,feet,[.14,1.2,.14],points[i].heading);
       const p=edge(i,side*(h+(woodland?9+random()**2*65:18+random()*95)));
       if(i>n-55||i<46||random()<(config.highSpeed?.68:.15))continue;
       if(nearby(p.x,p.z).some(j=>Math.hypot(points[j].x-p.x,points[j].z-p.z)<h+(woodland?9:12)))continue;
-      p.y=ground(p.x,p.z);
+      p.y=config.stage?terrainSurface(p.x,p.z):ground(p.x,p.z);
       const tall=(woodland?8:4)+random()*10,r=tall*(.22+random()*.13),angle=random()*6.28;
       const tile=Math.floor(p.x/220)+','+Math.floor(p.z/220);
       instance('logs'+tile,cube,log,p.clone().add(new T.Vector3(0,tall*.24,0)),[r*.19,tall*.48,r*.19],angle);
@@ -571,7 +603,7 @@ export function makeTrackScene(track,materials) {
       block('stand-roof',.6*side,height+5.3,0,w+3,.31,depth+2,steel);
     }
   }
-  if(!config.school){
+  if(!config.school&&!config.stage){
     for(let i=-24;i<=-4;i+=10)building(i,1,h+13,10,4.8,30,'pit');
     for(let i=-25;i<=-7;i+=18)building(i,-1,h+16,9,1.6,44,'stand');
   }
@@ -594,7 +626,7 @@ export function makeTrackScene(track,materials) {
     block('hotel-canopy',-side*6.9,2.7,0,[2.9,.25,4.2],steel);
     block('hotel-foundation',0,-1.9,0,[12,3.8,frontage],concrete);
   }
-  if(!config.school){
+  if(!config.school&&!config.stage){
     roadsideBuilding(-43,-1,h+61,5,29);
     roadsideBuilding(-33,-1,h+91,3,20);
     roadsideBuilding(Math.round(n*.31),1,h+47,2,13);
@@ -613,7 +645,7 @@ export function makeTrackScene(track,materials) {
     const arm=edge(i,side*(h+5.85)).setY(lightY);
     instance('light-head',cube,lampPanel,arm,[1.55,.16,.48],yaw);
   }
-  const markerCount=config.school?0:config.highSpeed?22:Math.ceil(config.length/900);
+  const markerCount=config.school||config.stage?0:config.highSpeed?22:Math.ceil(config.length/900);
   for(let k=0;k<markerCount;k++){
     const i=Math.round(k*n/markerCount)+14,side=k%2?1:-1,p=points[wrap(i)];
     const sign=edge(i,side*(h+5.38));
@@ -633,6 +665,16 @@ export function makeTrackScene(track,materials) {
     return material(0xffffff,{map,roughness:.8,side:T.DoubleSide});
   }
   const boardMaterials=[200,150,100,50].map(brakeBoard);
+  if(config.stage){
+    const arrows=[brakeBoard('❮❮'),brakeBoard('❯❯')];
+    for(let i=start+5;i<config.finish-5;i+=3){
+      const p=points[i];
+      if(Math.abs(p.turn)<.14)continue;
+      const side=-Math.sign(p.turn),at=edge(i,side*rail,1.42);
+      instance('curve-post',cube,steel,at.clone().setY(at.y-.5),[.09,1,.09],p.heading);
+      instance('curve-arrow'+side,()=>new T.PlaneGeometry(1.5,.75),arrows[side>0?1:0],at,[1,1,1],p.heading+Math.PI);
+    }
+  }
   const meters=config.length/n;
   const cornerSpacing=Math.round(590/meters);
   const cabin=material(0xd9c7ab),marshalRoof=material(0x273f4a),marshalWindow=material(0x43677a,{roughness:.2});
@@ -685,7 +727,7 @@ export function makeTrackScene(track,materials) {
       instance('crane-arm',cube,stripePaint,placed(-21,20,0),[15,.72,.68],yaw);
     }
   }
-  for(let i=-41;!config.school&&i<=1;i+=3) {
+  for(let i=-41;!config.school&&!config.stage&&i<=1;i+=3) {
     const k=wrap(i);
     for(const side of [-1,1]){
       const fence=edge(k,side*(h+5.02),1.45);
@@ -704,7 +746,7 @@ export function makeTrackScene(track,materials) {
   localMaps.push(wire);
   const wireMaterial=material(0x939da7,{map:wire,alphaTest:.42,side:T.DoubleSide});
   for(const side of [-1,1])ribbon(i=>[edge(i,side*(h+5.01),1.03),edge(i,side*(h+5.01),2.71),
-    edge(i+1,side*(h+5.01),1.03),edge(i+1,side*(h+5.01),2.71)],wireMaterial,i=>!config.school&&(i>n-43||i<5));
+    edge(i+1,side*(h+5.01),1.03),edge(i+1,side*(h+5.01),2.71)],wireMaterial,i=>!config.school&&!config.stage&&(i>n-43||i<5));
 
   if(bridge) {
     const i=bridge.high;
@@ -721,7 +763,7 @@ export function makeTrackScene(track,materials) {
     }
   }
 
-  if(!config.school){
+  if(!config.school&&!config.stage){
     const gantry=checker('WORLD CIRCUIT');
     localMaps.push(gantry.map);
     const sign=mesh(new T.BoxGeometry(config.width+.75,1.14,.55),gantry);

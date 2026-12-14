@@ -1,0 +1,74 @@
+import * as T from 'three';
+import {route} from '../data/haruna.js';
+
+const path=new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p)),false,'centripetal');
+path.arcLengthDivisions=6000;
+const steps=Math.round(path.getLength()/3.5);
+export const haruna={
+  id:'haruna_downhill_gps',name:'榛名山・ダウンヒル',location:'日本 / 群馬県 · 峠下り・片道',
+  osm:true,width:14,length:9449,stage:true,rankingCourse:33,
+  start:54,finish:54+steps
+};
+
+let cached;
+export function downhill(){
+  if(cached)return cached;
+  const samples=path.getSpacedPoints(steps);
+  const {start,finish}=haruna;
+  // Extend tangentially for rolling grids and braking after the finish.
+  const incoming=path.getTangentAt(0).setY(0).normalize();
+  const outgoing=path.getTangentAt(1).setY(0).normalize();
+  const raw=Array.from({length:finish+31},(_,i)=>{
+    if(i<start)return samples[0].clone().addScaledVector(incoming,(i-start)*3.5);
+    if(i>finish)return samples[steps].clone().addScaledVector(outgoing,(i-finish)*3.5);
+    return samples[i-start];
+  });
+  const line=raw.map((p,i)=>{
+    const q=new T.Vector3();
+    let weight=0;
+    for(let j=-15;j<=15;j++){
+      const w=Math.exp(-.5*(j/1.4)**2);
+      const k=i+j;
+      const v=raw[k]??p.clone().addScaledVector(k<0?incoming:outgoing,j*3.5);
+      q.addScaledVector(v,w);weight+=w;
+    }
+    return q.divideScalar(weight);
+  });
+  // Limit curvature without pinching the inside of sparse GPX hairpins.
+  const bend=new T.Vector3();
+  for(let pass=0;pass<300;pass++){
+    for(let i=1;i<line.length-1;i++){
+      const a=line[i-1],b=line[i],c=line[i+1];
+      bend.addVectors(a,c).addScaledVector(b,-2).setY(0);
+      const curvature=bend.length();
+      if(curvature>.74){
+        bend.multiplyScalar((1-.74/curvature)/6);
+        a.sub(bend);b.addScaledVector(bend,2);c.sub(bend);
+      }
+    }
+    if(pass%15===14){
+      const arc=new T.CatmullRomCurve3(line);
+      arc.arcLengthDivisions=line.length*3;
+      const spaced=arc.getSpacedPoints(line.length-1);
+      line.splice(0,line.length,...spaced);
+    }
+  }
+  cached=line;return line;
+}
+
+// Blend heights from nearby sections into a coarse mountain surface.
+export function mountainGrid(points,bounds){
+  const step=70,x0=bounds.min.x-550,z0=bounds.min.z-550;
+  const w=Math.ceil((bounds.max.x-x0+550)/step)+1,h=Math.ceil((bounds.max.z-z0+550)/step)+1;
+  const heights=[];
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const x=x0+i*step,z=z0+j*step;
+    let total=0,level=0;
+    for(let k=0;k<points.length;k+=10){
+      const p=points[k],weight=1/(1800+(x-p.x)**2+(z-p.z)**2)**2;
+      total+=weight;level+=p.y*weight;
+    }
+    heights.push(level/total+13*Math.sin(x/103)*Math.cos(z/129)+7*Math.sin(z/65));
+  }
+  return [x0,z0,w,h,step,heights];
+}

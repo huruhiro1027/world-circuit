@@ -219,7 +219,7 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
         const own=s.room.members.find(p=>p.id===s.room.self);
         if(s.finished&&!s.sending&&own.finish==null&&!own.dnf&&now>=(s.retry??0)){
           s.sending=true;s.retry=now+1000;
-          void request(s,'finish').catch(()=>{}).finally(()=>{s.sending=false;});
+          void request(s,'finish',{invalidStage:s.invalidStage===true}).catch(()=>{}).finally(()=>{s.sending=false;});
         }
       }
       if(now-(s.lastOrder??0)>=250){
@@ -227,6 +227,6 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
       }
       return Boolean(s.finished);
     },
-    record(){if(session?.running)session.finished=true;}
+    record(invalidStage=false){if(session?.running){session.invalidStage=invalidStage;session.finished=true;}}
   };
 }

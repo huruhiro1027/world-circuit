@@ -6,8 +6,8 @@ const validPose=pose=>Array.isArray(pose)&&pose.length===7&&
 const conditions=['sun','cloud','damp','rain'];
 const startModes=['standing','rolling'];
 const rules=['open',...Object.keys(ppRules)];
-const courseOK=n=>Number.isInteger(n)&&n>=0&&n<31&&n!==29;
-const rankingCourseOK=n=>courseOK(n)||n===31||n===32; // Revised driving-school and 24h layouts.
+const courseOK=n=>Number.isInteger(n)&&n>=0&&n<=31&&n!==29;
+const rankingCourseOK=n=>courseOK(n)||n===32||n===33; // Revised driving-school and 24h layouts.
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 const invalid=(message='入力が不正です。',status=400)=>json({error:message},status);
 
@@ -158,6 +158,8 @@ export class Matchmaker {
         if(state.members[0]!==self||state.phase!=='lobby'||state.members.length<2)return invalid('ホストと参加者が2人以上必要です。',409);
         if(!state.members.every(p=>p.prepared))return invalid('全員が準備OKになるまで開始できません。',409);
         state.settings.course=tally[0]?.[0]??initial;
+        state.requestedLaps??=state.settings.laps;
+        state.settings.laps=state.settings.course===31?1:state.requestedLaps;
         const weatherVotes=conditions.map(value=>[value,state.members.filter(p=>p.weather===value).length])
           .sort(([a,n],[b,m])=>m-n||Number(b===state.settings.weather)-Number(a===state.settings.weather));
         state.settings.weather=weatherVotes[0][0];
@@ -197,7 +199,8 @@ export class Matchmaker {
         }
       }
       if(action==='finish'&&state.phase==='race'&&!self.dnf&&self.finish==null&&now>=state.startAt+5000){
-        self.finish=now-state.startAt;
+        if(state.settings.course===31&&input.invalidStage===true)self.dnf=true;
+        else self.finish=now-state.startAt;
 
       }
       if(action==='poll'&&state.phase==='race'&&state.transport==='relay'&&now>=state.startAt&&

@@ -4,27 +4,31 @@ const lerp=(a,b,f)=>a+(b-a)*f;
 const angle=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f;
 
 export function buildAIGhost(track,pp,wet,level='normal'){
-  const {points,n}=track;
-  const distance=points.map((p,i)=>Math.hypot(points[(i+1)%n].x-p.x,points[(i+1)%n].z-p.z));
+  const stage=track.config?.stage;
+  const points=stage?track.points.slice(track.config.start,track.config.finish+1):track.points;
+  const n=points.length,last=stage?n-1:n;
+  const index=i=>stage?Math.max(0,Math.min(n-1,i)):(i+n)%n;
+  const distance=points.map((p,i)=>Math.hypot(points[index(i+1)].x-p.x,points[index(i+1)].z-p.z));
   const power=Math.max(.45,Math.min(2.2,(pp-220)/340));
   const grip=(8+power*2.1)*(1-wet*.27);
   const limit=36+power*20;
   const speed=points.map((p,i)=>{
-    const before=points[(i-2+n)%n],after=points[(i+2)%n];
+    const before=points[index(i-2)],after=points[index(i+2)];
     const curve=Math.abs(angle(before.heading,after.heading,1)-before.heading)/
       Math.max(1,Math.hypot(after.x-before.x,after.z-before.z));
     return Math.min(limit,Math.sqrt(grip/Math.max(curve,.0001)));
   });
+  if(stage)speed[0]=Math.min(speed[0],16);
   for(let pass=0;pass<3;pass++){
-    for(let i=n-1;i>=0;i--)speed[i]=Math.min(speed[i],Math.sqrt(speed[(i+1)%n]**2+2*grip*distance[i]));
-    for(let i=0;i<n;i++){
+    for(let i=last-1;i>=0;i--)speed[i]=Math.min(speed[i],Math.sqrt(speed[(i+1)%n]**2+2*grip*distance[i]));
+    for(let i=0;i<last;i++){
       const next=(i+1)%n;
       speed[next]=Math.min(speed[next],Math.sqrt(speed[i]**2+2*(3+power*2)*distance[i]));
     }
   }
   let seconds=0,nextFrame=0;
   const frames=[];
-  for(let i=0;i<n;i++){
+  for(let i=0;i<last;i++){
     const j=(i+1)%n,p=points[i],q=points[j],duration=distance[i]/Math.max(1,(speed[i]+speed[j])*.5);
     while(nextFrame<=seconds+duration&&frames.length<9000){
       const f=duration?Math.max(0,(nextFrame-seconds)/duration):0;

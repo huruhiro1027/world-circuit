@@ -35,7 +35,7 @@ export class DrivingState {
     this.reset();
   }
   reset() {
-    const track=this.track,gap=track.config?.startGap,i=track.config.straight?4:track.n-(gap?1:8),p=track.points[i];
+    const track=this.track,gap=track.config?.startGap,i=track.config.stage?track.config.start-8:track.config.straight?4:track.n-(gap?1:8),p=track.points[i];
     this.x=p.x;this.z=p.z;this.y=p.y;this.heading=p.heading;
     this.u=0;this.v=0;this.yawRate=0;this.steer=0;this.acceleration=0;this.lateralG=0;
     if(gap){
@@ -45,11 +45,12 @@ export class DrivingState {
       this.heading=start.heading;
     }
     this.contact=track.project(this.x,this.z,i);
-    this.rollRate=0;this.diveRate=0;this.roll=0;this.dive=0;this.endOfStraight=false;this.off=false;this.slip=0;this.rearSlip=0;
+    this.rollRate=0;this.diveRate=0;this.roll=0;this.dive=0;this.stageDone=false;this.endOfStraight=false;this.off=false;this.slip=0;this.rearSlip=0;
     this.gear=1;this.reverse=false;this.frontTemp=null;this.rearTemp=null;this.rpm=0;this.revCut=false;this.speedLimitActive=false;this.shiftTime=0;this.tcs=false;this.abs=false;this.esc=false;this.launch=false;this.launchBlend=0;this.frontLocked=false;this.rearLocked=false;
     this.lap=1;this.elapsed=0;this.best=Infinity;this.progress=0;this.timing=false;this.lapInvalid=false;this.trackLimitTime=0;
   }
   step(dt,input,car,setup,wet) {
+    if(this.stageDone)return null;
     const {throttle,brake,steer,handbrake}=input;
     const {track}=this,old=this.contact,u=this.u,v=this.v;
     const speed=Math.hypot(u,v), length=car.length*.66;
@@ -227,7 +228,7 @@ export class DrivingState {
       if(this.endOfStraight){this.z=end-1;this.u=0;this.v=0;}
     }
     let contact=track.project(this.x,this.z,old.i);
-    const outside=track.h+4.45;
+    const outside=track.h+(track.config.stage?2.25:4.45);
     if(contact.d>outside){
       const nx=(this.x-contact.x)/contact.d,nz=(this.z-contact.z)/contact.d;
       this.x=contact.x+nx*outside;this.z=contact.z+nz*outside;
@@ -263,6 +264,23 @@ export class DrivingState {
     if(this.timing){
       this.elapsed+=dt;
       if(exceeded)this.lapInvalid=true;
+    }
+    if(track.config.stage){
+      const {start,finish}=track.config;
+      if(!this.timing&&old.i<start&&contact.i>=start){
+        this.timing=true;this.lapInvalid=exceeded;
+      }
+      if(this.timing){
+        this.progress=contact.i-start;
+        if(contact.i>=finish){
+          finished={seconds:this.elapsed,valid:!this.lapInvalid};
+          if(finished.valid)this.best=this.elapsed;
+          this.timing=false;this.stageDone=true;
+          this.u=this.v=this.yawRate=0;
+        }
+      }
+      this.contact=contact;
+      return finished;
     }
     if(!track.config.straight&&advance>0&&contact.i<old.i){
       if(!this.timing){
