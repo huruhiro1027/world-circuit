@@ -23,7 +23,7 @@ export function brakeAtAxle(demand,limit,slip,speed,absOn,rear=false,turn=0){
   const locked=!absOn&&speed>2&&demand>lockThreshold;
   // Leave more of the tyre's grip available for steering while braking.
   // Release front pressure as soon as steering is requested, before slip builds.
-  const reserve=rear ? .50*Math.max(turn,cornering) : Math.max(.42*cornering,.53*turn);
+  const reserve=rear ? .50*Math.max(turn,cornering) : Math.max(.46*cornering,.57*turn);
   const absThreshold=limit*((rear?.94:.97)-reserve);
   return {force:absOn?Math.min(demand,absThreshold):locked?Math.min(demand,limit)*.77:demand,
     locked,active:absOn&&speed>2&&demand>absThreshold};
@@ -145,17 +145,19 @@ export class DrivingState {
     const rearRoom=(this.rearLocked?.13:1)*Math.sqrt(Math.max(0,rearLimit**2-rearLong**2));
     const frontPeak=1-(isFront?.21:.13)*clamp((Math.abs(frontSlip)-.14)/.58,0,1);
     const rearPeak=1-(isFront||car.rearGrip?.12:isAll?.16:.23)*clamp((Math.abs(rearSlip)-.15)/.48,0,1);
-    const brakeSlip=handbrake?0:brake*clamp((sideSlip-.018)*11,0,1);
+    // Give the driver's steering priority over braking within the friction circle.
+    const trail=handbrake||this.frontLocked||u<=0?0:brake*clamp((speed-2)/5,0,1);
+    const brakeSlip=trail*clamp((sideSlip-.19+.05*short)/.16,0,1);
     const fyf=this.frontLocked ? -frontBrake*Math.sin(frontSlide)
-      : -frontRoom*Math.tanh(frontSlip*8.5)*frontPeak*(1-brakeSlip*(.16+.15*short+.32*clamp((sideSlip-.14)*8,0,1)));
-    const fyr=this.rearLocked ? -rearBrake*Math.sin(rearSlide) : -rearRoom*Math.tanh(rearSlip*8)*rearPeak;
+      : -frontRoom*Math.tanh(frontSlip*(8.5+trail*4))*frontPeak*(1-brakeSlip*.55);
+    const fyr=this.rearLocked ? -rearBrake*Math.sin(rearSlide) : -rearRoom*Math.tanh(rearSlip*(8+trail*8))*rearPeak;
     const bankGravity=g*old.bank*Math.cos(this.heading-track.points[old.i].heading);
     const grade=g*Math.sin(old.pitch)*Math.cos(this.heading-track.points[old.i].heading);
     const rolling=mass*g*(.014+.012*shoulder+.019*gravel);
     const drag=rolling*Math.tanh(u*.44)+dragForce*u/Math.max(1,speed);
     const forward=(frontLong*cos-fyf*sin+rearLong-drag)/mass-grade;
     const stability=help*clamp((speed-4)/8,0,1)*clamp((sideSlip-.045)/.16,0,1);
-    this.esc=stability>.08||(!this.frontLocked&&(brakeTurn>.12||brakeSlip*help>.08));
+
     const toeFront=car.toeFront??0,toeRear=car.toeRear??0;
     const steerDamping=clamp(1+toeRear*.23+toeFront*.09,.46,1.55);
     const heating=(temp,slip,load,locked,toe)=>{
@@ -181,17 +183,18 @@ export class DrivingState {
     const yawTarget=clamp(alignedYaw,-grip*g/Math.max(6,speed),grip*g/Math.max(6,speed));
     const correction=clamp((yawTarget-this.yawRate)*2.8,-2.1,2.1)*stability
       +clamp((yawTarget-this.yawRate)*spinGuard*2.3,-7,7);
-    const brakeYawTarget=yawTarget*(1-.16*brake)+clamp(v/Math.max(speed,3),-.3,.3)*2;
-    let brakeCorrection=this.frontLocked?0:clamp((brakeYawTarget-this.yawRate)*5,-3.2,3.2)*brakeTurn
-      +clamp(2*v/Math.max(speed,3)+yawTarget*.72*clamp((.19-sideSlip)*10,0,1)-this.yawRate,-1.2,1.2)*brakeSlip*help*4;
-    // During trail braking only damp excess yaw in the commanded direction.
-    // Blend back to full recovery if the rear actually starts to break away.
-    if(brakeCorrection*yawTarget<0){
-      const excess=Math.sign(yawTarget)*this.yawRate-.78*Math.abs(yawTarget);
-      const recovery=clamp((sideSlip-.135)/.095,0,1);
-      brakeCorrection*=Math.max(recovery,clamp(excess/.22,0,1));
-    }
-    const inertialYaw=this.yawRate+(moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/(mass*(length*.49)**2)-this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction+brakeCorrection)*dt;
+    const inertia=mass*(length*.49)**2;
+    const yawAccel=moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/inertia
+      -this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction;
+    // Track a cornering rate within available grip while braking. Do not
+    // command a return to zero yaw just because lateral velocity builds up.
+    const steerDemand=clamp(Math.abs(delta)*10,0,1);
+    const recovery=clamp((sideSlip-.13+.04*short)/(.18-.06*short),0,1);
+    const desired=clamp(yawTarget,-1.8,1.8)*(.93-(.50+.13*short)*recovery);
+    const support=help*clamp(trail*3.5,0,1)*Math.max(steerDemand,clamp(sideSlip*10,0,1));
+    const brakeCorrection=clamp((desired-this.yawRate)*9-yawAccel,-12,12)*support;
+    this.esc=stability>.08||Math.abs(brakeCorrection)>.08;
+    const inertialYaw=this.yawRate+(yawAccel+brakeCorrection)*dt;
     const parkingYaw=this.u*Math.tan(delta)/length;
     this.yawRate=clamp(approach(inertialYaw,parkingYaw,(1-lowSpeed)*13,dt),-2.9,2.9);
     if(speed<.37&&!throttle&&!brake&&Math.abs(grade)<1.2){this.u=0;this.v=0;this.yawRate=0;}
