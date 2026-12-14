@@ -2,9 +2,9 @@ import * as T from 'three';
 import {route} from '../data/haruna.js';
 
 import {route as akagiRoute} from '../data/akagi.js';
-export const haruna=stage(route,'haruna_downhill_gps','榛名山','HARUNA',9449,33);
+export const haruna=stage(route,'haruna_downhill_gps','榛名山','HARUNA',9445,33);
 // Last two samples turn back across the finish runoff.
-export const akagi=stage(akagiRoute.slice(0,-2),'akagi_downhill','赤城山','AKAGI',5866,34);
+export const akagi=stage(akagiRoute.slice(0,-2),'akagi_downhill','赤城山','AKAGI',5845,34);
 function stage(route,id,name,banner,length,rankingCourse){
   const path=new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p)),false,'centripetal');
   path.arcLengthDivisions=6000;

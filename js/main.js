@@ -895,7 +895,7 @@ async function start(){
     const diff=drive.heading-p.heading;
     const heading=p.heading+t*Math.atan2(Math.sin(diff),Math.cos(diff));
     const roll=mix(p.roll,drive.roll,t),dive=mix(p.dive,drive.dive,t);
-    const directionDelta=heading-track.points[contact.i].heading;
+    const directionDelta=heading-(contact.heading??track.points[contact.i].heading);
     const slope=contact.pitch*Math.cos(directionDelta)+contact.bank*Math.sin(directionDelta);
     const bank=contact.bank*Math.cos(directionDelta)-contact.pitch*Math.sin(directionDelta);
     roadRotation.set(-slope,heading,Math.atan(bank),'YXZ');
@@ -1233,6 +1233,7 @@ async function start(){
     if(playback.time>=playback.clip.duration){playback.paused=true;$('pauseReplay').textContent='再生';}
     $('replaySeek').value=playback.time;
     const pedals=applyReplay(playback.clip,playback.time,drive,track);
+    if(track.config.stage)drive.y=drive.contact.y;
     $('pedals').hidden=false;
     $('replayPedalsStatus').hidden=false;
     $('replayPedalsStatus').textContent=pedals.recorded?'GAS '+Math.round(pedals.throttle*100)+'% / BRK '+Math.round(pedals.brake*100)+'%':'このリプレイはペダルログなし';

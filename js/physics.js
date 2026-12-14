@@ -164,8 +164,8 @@ export class DrivingState {
       fyf+=(frontGoal-fyf)*turnAssist*.80;
       fyr+=(demand*rearRoom-fyr)*turnAssist*.68;
     }
-    const bankGravity=g*old.bank*Math.cos(this.heading-track.points[old.i].heading);
-    const grade=g*Math.sin(old.pitch)*Math.cos(this.heading-track.points[old.i].heading);
+    const bankGravity=g*old.bank*Math.cos(this.heading-(old.heading??track.points[old.i].heading));
+    const grade=g*Math.sin(old.pitch)*Math.cos(this.heading-(old.heading??track.points[old.i].heading));
     const rolling=mass*g*(.014+.012*shoulder+.019*gravel);
     const drag=rolling*Math.tanh(u*.44)+dragForce*u/Math.max(1,speed);
     const forward=(frontLong*cos-fyf*sin+rearLong-drag)/mass-grade;

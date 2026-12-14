@@ -239,7 +239,7 @@ export function createTrack(config){
       return sum/total;
     });
   }
-  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),config.stage?11:18).map((y,i)=>{
+  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),config.stage?34:18).map((y,i)=>{
     // Spa: compress at Eau Rouge, climb through the right and crest
     // just as Raidillon opens onto Kemmel. Blend into the surveyed path.
     if(config.id==='be-1925'){
@@ -277,8 +277,13 @@ export function createTrack(config){
       :clamp(-turn*.38,-.15,.15)+.013*Math.sin(i/n*14*Math.PI)+bowl;
     return {x:point.x,z:point.z,y:elevations[i],heading,bank,turn,pitch:Math.atan2(elevations[wrap(i+1)]-elevations[wrap(i-1)],config.stage?Math.hypot(b.x-a.x,b.z-a.z)/2:config.length/n*2)};
   });
-  const banks=smoothSamples(points.map(point=>point.bank),config.stage?8:config.id==='nur_24h'?10:4);
+  const banks=smoothSamples(points.map(point=>point.bank),config.stage?12:config.id==='nur_24h'?10:4);
   points.forEach((point,i)=>{point.bank=banks[i];if(config.stage){point.sin=Math.sin(point.heading);point.cos=Math.cos(point.heading);}});
+  if(config.stage)points.forEach((p,i)=>{
+    const a=points[wrap(i-1)],b=points[wrap(i+1)];
+    p.bankRate=(b.bank-a.bank)/Math.max(.01,Math.hypot(b.x-a.x,b.z-a.z));
+    p.headingStep=Math.atan2(Math.sin(b.heading-p.heading),Math.cos(b.heading-p.heading));
+  });
   if(config.startFraction!==undefined){
     const offset=wrap(Math.round(config.startFraction*n));
     points=[...points.slice(offset),...points.slice(0,offset)];
@@ -302,8 +307,10 @@ export function createTrack(config){
       dist=d;
       const bank=lerp(a.bank,b.bank,t);
       const roadSide=clamp(side,-h-5.15,h+5.15);
-      const pitch=lerp(a.pitch,b.pitch,t)+Math.atan2((b.bank-a.bank)*roadSide,Math.hypot(dx,dz));
-      best={i,t,x:px,z:pz,d:Math.sqrt(d),side,bank,y:lerp(a.y,b.y,t)+bank*roadSide,pitch};
+      const pitch=lerp(a.pitch,b.pitch,t)+(config.stage
+        ?Math.atan(lerp(a.bankRate,b.bankRate,t)*roadSide)
+        :Math.atan2((b.bank-a.bank)*roadSide,Math.hypot(dx,dz)));
+      best={i,t,heading:config.stage?a.heading+a.headingStep*t:a.heading,x:px,z:pz,d:Math.sqrt(d),side,bank,y:lerp(a.y,b.y,t)+bank*roadSide,pitch};
     }
     return best;
   }
