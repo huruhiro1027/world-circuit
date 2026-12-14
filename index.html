@@ -23,6 +23,7 @@
   </div>
 </section>
 <div id="viewport"></div>
+<div id="raceNameplates" aria-hidden="true"></div>
 <div id="replayTransport" hidden>
   <button id="pauseReplay">一時停止</button>
   <label>再生位置<input id="replaySeek" type="range" min="0" max="0" step=".1" value="0"></label>
@@ -175,6 +176,7 @@
   <div class="grid"><label>対戦プレイヤー名<input id="roomPlayerName" maxlength="32" placeholder="プレイヤー名"></label>
   <label>希望天候<select id="roomPlayerWeather"><option value="">選択してください</option><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
   <label>スタート方法<select id="roomStartMode"><option value="standing">スタンディング</option><option value="rolling">ローリング（80 km/h）</option></select></label></div>
+  <form id="roomPPForm" hidden><label>参加上限 PP<select id="roomLobbyPP"></select></label><button id="roomApplyPP">変更</button></form>
   <form id="roomVote" hidden><label>コース投票<select id="roomVoteTrack"></select></label><button id="roomVoteButton">投票する</button></form>
   <p id="roomVoteResult"></p><div class="roomActions"><button id="roomGarage">ガレージ</button><button id="roomReady" class="accent">準備OK</button><button id="roomStart" class="accent" hidden>対戦開始</button></div></section>
 </dialog>

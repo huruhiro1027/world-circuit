@@ -49,8 +49,9 @@ export default {
       const {code,ticket,action,signal,to,settings,car}=input;
       if(typeof code!=='string'||!/^[A-HJ-NP-Z2-9]{6}$/.test(code)||
         typeof ticket!=='string'||!uuid.test(ticket)||
-        !['create','join','poll','signal','ready','prepared','unprepare','vote','start','finish','leave'].includes(action))return invalid();
+        !['create','join','poll','signal','ready','prepared','unprepare','vote','setPP','start','finish','leave'].includes(action))return invalid();
       if(action==='prepared'&&(!safeText(input.name,32)||!conditions.includes(input.weather)||!startModes.includes(input.startMode??'standing')))return invalid('名前と天候を入力してください。');
+      if(action==='setPP'&&input.maxPP!==0&&!Object.values(ppRules).includes(input.maxPP))return invalid('PP上限を選択してください。');
       if(action==='vote'&&!courseOK(input.course))return invalid('このコースには投票できません。');
       if(action==='create'&&(!settings||!courseOK(settings.course)||!conditions.includes(settings.weather)||
         !Number.isInteger(settings.capacity)||settings.capacity<2||settings.capacity>8||
@@ -143,6 +144,13 @@ export class Matchmaker {
           self.car=car;self.name=name.trim();self.weather=input.weather;self.startMode=input.startMode??'standing';
         }
         self.prepared=action==='prepared';
+      }
+      if(action==='setPP'){
+        if(state.phase!=='lobby'||state.members[0]!==self)return invalid('PP上限の変更は開始前にホストが行えます。',409);
+        if(state.settings.rules.maxPP!==input.maxPP){
+          state.settings.rules.maxPP=input.maxPP;
+          for(const member of state.members)member.prepared=false;
+        }
       }
       if(action==='vote'){
         if(state.phase!=='lobby')return invalid('投票は締め切られました。',409);

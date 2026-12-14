@@ -294,3 +294,10 @@ body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
 #videoDownload{color:#dcf777;padding:6px}
 #exportVideo{color:#101820;background:#dcf777}
 #exportVideo.recording{background:#c12b40;color:white}
+
+#roomPPForm{display:flex;align-items:end;gap:8px;margin:8px 0}
+#roomPPForm[hidden]{display:none}
+#raceNameplates{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+#raceNameplates span{position:absolute;top:0;left:0;white-space:nowrap;background:#15202be6;color:white;
+  padding:2px 7px;border-radius:4px;font-size:12px;font-weight:700;box-shadow:0 1px 3px #0008}
+.raceDistance{color:#d5eeff;white-space:nowrap;font-variant-numeric:tabular-nums;margin-left:5px}

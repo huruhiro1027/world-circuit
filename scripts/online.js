@@ -185,13 +185,15 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
         return true;
       }catch(error){if(session===s)status(error.message);return false;}
     },
-    async vote(course){
+    async vote(course){return this.changeLobby('vote',{course});},
+    async setPP(maxPP){return this.changeLobby('setPP',{maxPP});},
+    async changeLobby(action,patch){
       const s=session;
       if(!s||s.phase!=='lobby')return false;
       try{
-        const room=await request(s,'vote',{course});
+        const room=await request(s,action,patch);
         if(session!==s)return false;
-        s.room=room;update(room,raceOrder(room.members,s.progress));
+        s.room=room;s.settings=room.settings;update(room,raceOrder(room.members,s.progress));
         return true;
       }catch(error){if(session===s)status(error.message);return false;}
     },

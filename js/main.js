@@ -174,6 +174,20 @@ async function start(){
   const race=ranking.data;
   let service=false,connectionMessage='対戦サーバーを確認中です。',rankingView=0,completedLaps=0,soloResult=null,lobbyGarage=false,lobbyHome=false,lobbyBusy=false;
   const ghosts=new Map();
+  const nameplates=$('raceNameplates'),labelPoint=new T.Vector3();
+  let localName='',selfId;
+  const selfLabel=document.createElement('span');
+  selfLabel.hidden=true;nameplates.append(selfLabel);
+  function showNameplate(label,position,height,visible){
+    label.hidden=true;
+    if(!visible)return;
+    labelPoint.copy(position);labelPoint.y+=height+.35;
+    labelPoint.project(camera);
+    if(labelPoint.z< -1||labelPoint.z>1||Math.abs(labelPoint.x)>1||Math.abs(labelPoint.y)>1)return;
+    label.style.transform='translate('+((labelPoint.x*.5+.5)*viewport.width)+'px,'+
+      ((.5-labelPoint.y*.5)*viewport.height)+'px) translate(-50%,-100%)';
+    label.hidden=false;
+  }
   const scope=()=>({course:courses[routeIndex].rankingCourse??routeIndex,weather,rule:race.rule});
   const home=$('homeScreen'),roomDialog=$('roomDialog');
   let canPrepare=false;
@@ -201,7 +215,13 @@ async function start(){
           ' / 脱輪 '+(rules.trackLimits?'判定あり':'自由'):'なし');
       $('roomStart').hidden=phase!=='lobby'||!room.host;
       const lobby=phase==='lobby';
+      $('roomPPForm').hidden=!lobby||!room.host;
+      if(lobby&&room.host&&($('roomLobbyPP').dataset.current!==String(rules.maxPP??0))){
+        $('roomLobbyPP').value=String(rules.maxPP??0);
+        $('roomLobbyPP').dataset.current=$('roomLobbyPP').value;
+      }
       const me=members.find(member=>member.id===self);
+      selfId=self;localName=me?.name??'';selfLabel.textContent=localName;
       $('roomVote').hidden=!lobby;
       const votes=room.tally??[];
       const own=room.myVote==null?'未投票':courses[room.myVote].name;
@@ -227,12 +247,17 @@ async function start(){
         $('positionRows').replaceChildren(...order.map(member=>{
           const li=document.createElement('li');
           li.textContent=member.name+(member.dnf?' · DNF':member.finish!=null?' · '+formatLap(member.finish):'');
-          li.classList.toggle('self',member.id===self);return li;
+          const ghost=ghosts.get(member.id),fresh=ghost&&performance.now()-ghost.seen<1250;
+          const distance=member.id===self?0:fresh?Math.round(Math.hypot(
+            drive.x-ghost.car.root.position.x,drive.y-ghost.car.root.position.y,drive.z-ghost.car.root.position.z)):null;
+          const gap=document.createElement('span');
+          gap.className='raceDistance';gap.textContent=distance===null?' —':' '+distance+' m';
+          li.append(gap);li.classList.toggle('self',member.id===self);return li;
         }));
       }
       for(const member of members)if(member.dnf&&ghosts.has(member.id)){
         const ghost=ghosts.get(member.id);
-        world.remove(ghost.car.root);ghost.car.dispose();ghosts.delete(member.id);
+        world.remove(ghost.car.root);ghost.car.dispose();ghost.label.remove();ghosts.delete(member.id);
       }
     },
     started(settings,slot){
@@ -270,7 +295,9 @@ async function start(){
         const car=build(cached);
         car.root.position.set(...pose.slice(0,3));
         world.add(car.root);
-        const entry=ghost={car,dimensions:member.car};ghosts.set(member.id,entry);
+        const label=document.createElement('span');
+        label.hidden=true;label.textContent=member.name;nameplates.append(label);
+        const entry=ghost={car,label,dimensions:member.car};ghosts.set(member.id,entry);
         if(data.url&&!cached){
           void loadCatalogAsset(cars.indexOf(data)).then(asset=>{
             if(ghosts.get(member.id)!==entry)return;
@@ -299,7 +326,8 @@ async function start(){
       if(!roomDialog.open)roomDialog.showModal();
     },
     left(){
-      for(const {car} of ghosts.values()){world.remove(car.root);car.dispose();}
+      for(const {car,label} of ghosts.values()){world.remove(car.root);car.dispose();label.remove();}
+      selfLabel.hidden=true;delete $('roomLobbyPP').dataset.current;
       ghosts.clear();$('racePositions').hidden=true;$('spectatorStatus').hidden=true;lockRaceControls(false);
       $('roomChoices').hidden=false;$('roomLobby').hidden=true;
     }
@@ -383,6 +411,16 @@ async function start(){
     try{await action();}
     finally{$('roomGarage').disabled=false;lobbyBusy=false;refreshReadyButton();}
   }
+  $('roomPPForm').onsubmit=e=>{
+    e.preventDefault();
+    const maxPP=Number($('roomLobbyPP').value);
+    void lobbyAction(async()=>{
+      $('roomApplyPP').disabled=true;
+      try{
+        if(await online.setPP(maxPP))$('roomStatus').textContent='PP上限を更新しました。準備状態を確認してください。';
+      }finally{$('roomApplyPP').disabled=false;}
+    });
+  };
   $('roomPlayerName').oninput=refreshReadyButton;
   $('roomPlayerWeather').onchange=refreshReadyButton;
   $('roomReady').onclick=()=>void lobbyAction(async()=>{
@@ -481,6 +519,7 @@ async function start(){
   for(const pp of ppLimits){
     $('roomPP').add(new Option(pp+' PP以下',pp));$('presetPP').add(new Option(pp+' PP以下',pp));
   }
+  $('roomLobbyPP').replaceChildren(...Array.from($('roomPP').options,option=>option.cloneNode(true)));
   $('presetPP').value='600';
   for(const button of document.querySelectorAll('[data-pp-preset]'))button.onclick=()=>{
     const target=Number($('presetPP').value);
@@ -1451,6 +1490,12 @@ async function start(){
         const root=watchingCar.car.root,heading=root.rotation.y;
         camera.position.copy(root.position).add(eye.set(-Math.sin(heading)*9,4,-Math.cos(heading)*9));
         camera.lookAt(target.copy(root.position).add(eye.set(0,1,0)));
+      }
+      camera.updateMatrixWorld();
+      showNameplate(selfLabel,roadCar.root.position,roadCar.height,
+        Boolean(inRace&&selfId&&localName&&!watching&&cameraMode!==2&&!lookingBack));
+      for(const {car,label,dimensions} of ghosts.values()){
+        showNameplate(label,car.root.position,dimensions.height,Boolean(inRace&&car.root.visible));
       }
       effects.step(dt,drive,roadCar,wet>=.4);
       effects.frame(camera,dt,wet>=.4,renderer.getPixelRatio());
