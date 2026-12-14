@@ -90,9 +90,12 @@ export function trackMaterials() {
       }
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      vec2 puddleUv=vMapUv*vec2(4.,.93);
-      float water=smoothstep(.44,.67,wetNoise(puddleUv)*.76+wetNoise(puddleUv*4.3)*.24);
-      roughnessFactor=mix(roughnessFactor,mix(.36,.105,water),wetness);
+      if(wetness>.002){
+        vec2 puddleUv=vMapUv*vec2(4.,.93);
+        float water=smoothstep(.44,.67,wetNoise(puddleUv)*.76+wetNoise(puddleUv*4.3)*.24);
+        roughnessFactor=mix(roughnessFactor,mix(.36,.105,water),wetness);
+        diffuseColor.rgb*=1.-water*.24*wetness;
+      }
       float courseDistance=vMapUv.y*7.;
       float lane=vMapUv.x-.5+sin(courseDistance*.012)*.11+sin(courseDistance*.005)*.08;
       float rubber=(1.-smoothstep(.017,.062,abs(abs(lane)-.096)));
@@ -101,7 +104,6 @@ export function trackMaterials() {
       float repair=1.-smoothstep(.0015,.006,abs(fract(courseDistance/43.+.19)-.5));
       diffuseColor.rgb*=1.-rubber*(.055+.18*surfaceAge)-.07*seam-.075*repair;
       diffuseColor.rgb*=.91+surfaceAge*.18;
-      diffuseColor.rgb*=mix(1.,1.-water*.24,wetness);
     `);
   };
   return {road,grass,asphalt,wetness};

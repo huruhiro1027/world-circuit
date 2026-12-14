@@ -52,6 +52,9 @@ async function start(){
   const hemi=new T.HemisphereLight(0xc4def4,0x62705a,1.55);
   const sun=new T.DirectionalLight(0xffefd6,3.2);
   sun.castShadow=true;
+  sun.shadow.autoUpdate=false;
+  const shadowPosition=new T.Vector3(Infinity,Infinity,Infinity);
+  let lastShadow=-Infinity,shadowYaw=Infinity;
   sun.shadow.mapSize.set(1024,1024);
   Object.assign(sun.shadow.camera,{left:-34,right:34,top:34,bottom:-34,near:2,far:175});
   sun.shadow.camera.updateProjectionMatrix();
@@ -525,7 +528,7 @@ async function start(){
     const next=createTrack(courses[index]);
     const build=makeTrackScene(next,materials);
     if(trackScene){world.remove(trackScene.group);trackScene.dispose();}
-    track=next;trackScene=build;
+    track=next;trackScene=build;lastShadow=-Infinity;
     world.add(trackScene.group);
     drive=new DrivingState(track);lapContext=null;raceStatus();
     effects.reset();
@@ -538,6 +541,7 @@ async function start(){
   }
   function changeWeather(name,keepRace=false){
     if(name!==weather&&drive){if(!keepRace&&online.active)online.stop('天候変更で対戦を終了しました。');restart();}
+    if(name!==weather)lastShadow=-Infinity;
     weather=name;wet=name==='rain'?1:name==='damp'?.48:name==='cloud'?.04:0;raceStatus();
     const c=conditions[name];
     sun.intensity=c.sun;hemi.intensity=c.ambient;
@@ -568,7 +572,7 @@ async function start(){
     const preview=makeCar(data,tune,source);
     if(roadCar){world.remove(roadCar.root);roadCar.dispose();}
     if(displayCar){garageScene.remove(displayCar.root);displayCar.dispose();}
-    roadCar=next;displayCar=preview;
+    roadCar=next;displayCar=preview;lastShadow=-Infinity;
     world.add(roadCar.root);garageScene.add(displayCar.root);
     const stat=[['PP',performancePoints(ppProfile(carSpec,tune))],['車両ID',carSpec.id],['出力',carSpec.hp+' PS'],['トルク',carSpec.torque+' Nm'],['車重',carSpec.kg+' kg'],['エンジン重量',carSpec.engineMass+' kg'],['排気量',carSpec.displacement.toFixed(2)+' L'],
       ['駆動',carSpec.drive],['速度制限',carSpec.speedLimiter?carSpec.top+' km/h':'なし'],['重量出力比',(carSpec.kg/carSpec.hp).toFixed(2)+' kg/PS']];
@@ -847,8 +851,16 @@ async function start(){
     else camera.position.lerp(eye,1-Math.exp(-11*dt));
     camera.lookAt(target);
     cameraReady=true;
-    sun.target.position.copy(roadCar.root.position);
-    sun.position.copy(roadCar.root.position).addScaledVector(sunDirection,85);
+    const now=performance.now();
+    const moved=shadowPosition.distanceToSquared(roadCar.root.position)>1.4**2;
+    const turned=Math.abs(Math.atan2(Math.sin(heading-shadowYaw),Math.cos(heading-shadowYaw)))>.04;
+    if(sun.castShadow&&renderer.shadowMap.enabled&&
+      (lastShadow===-Infinity||now-lastShadow>=42&&(moved||turned||now-lastShadow>=140))){
+      lastShadow=now;shadowPosition.copy(roadCar.root.position);shadowYaw=heading;
+      sun.target.position.copy(shadowPosition);
+      sun.position.copy(shadowPosition).addScaledVector(sunDirection,85);
+      sun.shadow.needsUpdate=true;
+    }
   }
   const pit=$('paddock'),replayControls=$('replayTransport');
   const previewTracks=new Map();
@@ -911,8 +923,8 @@ async function start(){
       $('pitStatus').textContent=active?'傾きステア ON · 現在の角度を基準にします。':'傾きステア OFF';
     }catch(error){$('pitStatus').textContent=error.message;}
   };
-  const graphics={low:{ratio:.8,shadow:0,anisotropy:2},balanced:{ratio:1.25,shadow:1024,anisotropy:4},
-    high:{ratio:2,shadow:2048,anisotropy:12}};
+  const graphics={low:{ratio:.8,scale:1,shadow:0,anisotropy:2},balanced:{ratio:1.4,scale:1.12,shadow:1024,anisotropy:8},
+    high:{ratio:2.2,scale:1.6,shadow:2048,anisotropy:16}};
   const graphicsMenu=$('graphicsMode');
   try{
     const savedQuality=localStorage.getItem('wc-graphics');
@@ -920,12 +932,13 @@ async function start(){
   }catch{graphicsMenu.value='balanced';}
   function applyGraphics(){
     const preset=graphics[graphicsMenu.value];
-    renderer.setPixelRatio(Math.min(devicePixelRatio*(graphicsMenu.value==='high'?1.45:1),preset.ratio));
+    renderer.setPixelRatio(Math.min(devicePixelRatio*preset.scale,preset.ratio));
     renderer.shadowMap.enabled=preset.shadow>0;
     if(preset.shadow&&sun.shadow.mapSize.x!==preset.shadow){
       sun.shadow.map?.dispose();sun.shadow.map=null;
       sun.shadow.mapSize.setScalar(preset.shadow);
     }
+    lastShadow=-Infinity;
     const anisotropy=Math.min(preset.anisotropy,renderer.capabilities.getMaxAnisotropy());
     for(const texture of [materials.grass,materials.asphalt]){texture.anisotropy=anisotropy;texture.needsUpdate=true;}
     viewport=fit();
@@ -1103,7 +1116,7 @@ async function start(){
     return sonic;
   }
   const gearText=()=>drive.reverse?'R':!drive.gear?'N':carSpec.engineSetup.gearbox==='cvt'?'D':drive.gear;
-  let keyboardThrottle=0,keyboardBrake=0;
+  let keyboardThrottle=0,keyboardBrake=0,nextHud=0;
   function paintFrame(now){
     requestAnimationFrame(paintFrame);
     const dt=Math.min(.125,(now-last)/1000);last=now;
@@ -1269,27 +1282,30 @@ async function start(){
       effects.frame(camera,dt,wet>=.4,renderer.getPixelRatio());
       renderer.setViewport(0,0,viewport.width,viewport.height);
       renderer.render(world,camera);
-      const markers=[];
-      if(referenceGhost?.root.visible)markers.push({position:referenceGhost.root.position,color:'#5bd7ff'});
-      for(const {car} of ghosts.values())if(car.root.visible)markers.push({position:car.root.position,color:'#ff9960'});
-      map.draw(drive,markers);
-      $('km').textContent=String(Math.round(Math.hypot(drive.u,drive.v)*3.6)).padStart(3,'0');
-      $('lap').textContent=String(drive.lap).padStart(2,'0');
-      $('time').textContent=timeText(drive.elapsed);
-      $('best').textContent=Number.isFinite(drive.best)?timeText(drive.best):'–';
-      $('surface').textContent=(drive.off?'OFF TRACK · ':'')+conditions[weather].label;
-      drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral);
-      $('powerHud').textContent=(gearText())+'速  /  '+(Math.round(drive.rpm/50)*50)+' RPM';
-      $('lampMode').textContent=carSpec.engineSetup.gearbox==='cvt'?'CVT':carSpec.transmission;
-      $('lampAbs').classList.toggle('active',drive.abs);
-      $('lampTcs').classList.toggle('active',drive.tcs&&tune.tcs);
-      $('lampEsc').classList.toggle('active',drive.esc);
-      $('lampLaunch').classList.toggle('active',drive.launch);
-      $('lampLimit').classList.toggle('active',drive.speedLimitActive);
-      $('lampRev').classList.toggle('active',drive.revCut);
-      raceStatus();
-      $('tireTemps').textContent='タイヤ温度  前 '+Math.round(drive.frontTemp??29)+'°C / 後 '+Math.round(drive.rearTemp??29)+'°C';
-      $('slip').textContent=soloResult&&now<soloResult.showUntil?'前周 '+timeText(soloResult.seconds)+(soloResult.valid?'':' · 記録無効'):drive.endOfStraight?'終点 · Rキーでリスタート':Math.abs(drive.slip)>9&&Math.abs(drive.u)>5?'DRIFT '+Math.round(Math.abs(drive.slip))+'°':'';
+      if(now>=nextHud){
+        nextHud=now+1000/30;
+        const markers=[];
+        if(referenceGhost?.root.visible)markers.push({position:referenceGhost.root.position,color:'#5bd7ff'});
+        for(const {car} of ghosts.values())if(car.root.visible)markers.push({position:car.root.position,color:'#ff9960'});
+        map.draw(drive,markers);
+        $('km').textContent=String(Math.round(Math.hypot(drive.u,drive.v)*3.6)).padStart(3,'0');
+        $('lap').textContent=String(drive.lap).padStart(2,'0');
+        $('time').textContent=timeText(drive.elapsed);
+        $('best').textContent=Number.isFinite(drive.best)?timeText(drive.best):'–';
+        $('surface').textContent=(drive.off?'OFF TRACK · ':'')+conditions[weather].label;
+        drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral);
+        $('powerHud').textContent=(gearText())+'速  /  '+(Math.round(drive.rpm/50)*50)+' RPM';
+        $('lampMode').textContent=carSpec.engineSetup.gearbox==='cvt'?'CVT':carSpec.transmission;
+        $('lampAbs').classList.toggle('active',drive.abs);
+        $('lampTcs').classList.toggle('active',drive.tcs&&tune.tcs);
+        $('lampEsc').classList.toggle('active',drive.esc);
+        $('lampLaunch').classList.toggle('active',drive.launch);
+        $('lampLimit').classList.toggle('active',drive.speedLimitActive);
+        $('lampRev').classList.toggle('active',drive.revCut);
+        raceStatus();
+        $('tireTemps').textContent='タイヤ温度  前 '+Math.round(drive.frontTemp??29)+'°C / 後 '+Math.round(drive.rearTemp??29)+'°C';
+        $('slip').textContent=soloResult&&now<soloResult.showUntil?'前周 '+timeText(soloResult.seconds)+(soloResult.valid?'':' · 記録無効'):drive.endOfStraight?'終点 · Rキーでリスタート':Math.abs(drive.slip)>9&&Math.abs(drive.u)>5?'DRIFT '+Math.round(Math.abs(drive.slip))+'°':'';
+      }
     }
   }
   syncControls();

@@ -109,7 +109,10 @@ export class DrivingState {
     const frontPower=Math.min(frontCapacity,frontRequest+(isAll?.58*Math.max(0,rearRequest-rearCapacity):0));
     const rearPower=Math.min(rearCapacity,rearRequest+(isAll?.58*Math.max(0,frontRequest-frontCapacity):0));
     this.tcs=(tractionHelp>0||launching)&&power-frontPower-rearPower>180;
-    const brakeBalance=car.brakeBalance??.64;
+    // Short cars react sharply to rear-axle grip loss under trail braking.
+    const brakeTurn=help*clamp((2.65-length)/.65,0,1)*clamp((speed-3)/7,0,1)*
+      brake*clamp(Math.max(Math.abs(steer),Math.abs(frontSlip)*3,sideSlip*4),0,1);
+    const brakeBalance=clamp((car.brakeBalance??.64)+.10*brakeTurn,.48,.86);
     const absOn=setup.abs!==false;
     const frontBraking=brakeAtAxle(pedal*brakeBalance,frontLimit,frontSlip,speed,absOn);
     const rearBraking=brakeAtAxle(pedal*(1-brakeBalance),rearLimit,rearSlip,speed,absOn);
@@ -130,7 +133,7 @@ export class DrivingState {
     const drag=rolling*Math.tanh(u*.44)+dragForce*u/Math.max(1,speed);
     const forward=(frontLong*cos-fyf*sin+rearLong-drag)/mass-grade;
     const stability=help*clamp((speed-4)/8,0,1)*clamp((sideSlip-.045)/.16,0,1);
-    this.esc=stability>.08;
+    this.esc=stability>.08||brakeTurn>.12;
     const toeFront=car.toeFront??0,toeRear=car.toeRear??0;
     const steerDamping=clamp(1+toeRear*.23+toeFront*.09,.46,1.55);
     const heating=(temp,slip,load,locked,toe)=>{
@@ -156,7 +159,9 @@ export class DrivingState {
     const yawTarget=clamp(alignedYaw,-grip*g/Math.max(6,speed),grip*g/Math.max(6,speed));
     const correction=clamp((yawTarget-this.yawRate)*2.8,-2.1,2.1)*stability
       +clamp((yawTarget-this.yawRate)*spinGuard*2.3,-7,7);
-    const inertialYaw=this.yawRate+(moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/(mass*(length*.49)**2)-this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction)*dt;
+    const brakeYawTarget=Math.sign(alignedYaw)*Math.min(Math.abs(alignedYaw),Math.abs(yawTarget));
+    const brakeCorrection=clamp((brakeYawTarget-this.yawRate)*5,-3.2,3.2)*brakeTurn;
+    const inertialYaw=this.yawRate+(moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/(mass*(length*.49)**2)-this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction+brakeCorrection)*dt;
     const parkingYaw=this.u*Math.tan(delta)/length;
     this.yawRate=clamp(approach(inertialYaw,parkingYaw,(1-lowSpeed)*13,dt),-2.9,2.9);
     if(speed<.37&&!throttle&&!brake&&Math.abs(grade)<1.2){this.u=0;this.v=0;this.yawRate=0;}
