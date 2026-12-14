@@ -289,3 +289,8 @@ body:has(#homeScreen:not([hidden]))>header .toolbar {display:none}
 #rear[data-position=left]{left:12px}
 #rear[data-position=right]{right:12px}
 body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
+
+#replayTransport{width:max-content;max-width:98%;flex-wrap:wrap;justify-content:center}
+#videoDownload{color:#dcf777;padding:6px}
+#exportVideo{color:#101820;background:#dcf777}
+#exportVideo.recording{background:#c12b40;color:white}

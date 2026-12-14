@@ -27,6 +27,8 @@
   <button id="pauseReplay">一時停止</button>
   <label>再生位置<input id="replaySeek" type="range" min="0" max="0" step=".1" value="0"></label>
   <select id="replayCamera" aria-label="リプレイ視点"><option value="tv">定点カメラ</option><option value="chase">追従カメラ</option></select>
+  <button id="exportVideo" title="選択した視点で先頭から実時間で録画します">動画保存</button>
+  <a id="videoDownload" hidden>再ダウンロード</a>
   <button id="stopReplay">終了</button>
 </div>
 <div id="touchDrive" hidden>

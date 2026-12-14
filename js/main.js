@@ -1,3 +1,4 @@
+import {recordVideo} from '../scripts/video.js';
 import {performancePoints,ppProfile,ppLimits,ppRules,suggestTune} from '../scripts/pp.js';
 import {buildAIGhost,ghostPose,loadGhosts} from '../scripts/ghost.js';
 import {contactBetween,raceEligibility} from '../scripts/race-rules.js';
@@ -1163,7 +1164,50 @@ async function start(){
       $('pitStatus').textContent='リプレイを開始できませんでした。 '+error.message;
     }
   }
+  const exportButton=$('exportVideo'),download=$('videoDownload');
+  let recording=null;
+  function clearVideo(){
+    if(download.hasAttribute('href'))URL.revokeObjectURL(download.href);
+    download.removeAttribute('href');download.hidden=true;
+  }
+  function lockVideo(active){
+    for(const id of ['pauseReplay','replaySeek','replayCamera','stopReplay'])$(id).disabled=active;
+    exportButton.classList.toggle('recording',active);
+    exportButton.textContent=active?'録画中・中止':'動画保存';
+  }
+  exportButton.onclick=async()=>{
+    if(recording){recording.stop?.(true);return;}
+    if(!playback||playback.loading)return;
+    const session=playback,job={};
+    recording=job;lockVideo(true);exportButton.disabled=true;
+    session.paused=true;
+    const finish=blob=>{
+      if(recording!==job)return;
+      recording=null;lockVideo(false);exportButton.disabled=false;
+      if(blob===false){alert('動画を保存できませんでした。短いリプレイで再試行してください。');return;}
+      if(!blob)return;
+      clearVideo();
+      download.href=URL.createObjectURL(blob);
+      download.download='WORLD_CIRCUIT_'+track.config.name+'_'+$('replayCamera').value+'_'+Date.now()+(blob.type==='video/mp4'?'.mp4':'.webm');
+      download.hidden=false;download.click();
+    };
+    try{
+      await audio.unlock();
+      if(playback!==session){finish(null);return;}
+      session.time=0;session.seek=true;cameraReady=false;drawReplay(0);
+      job.stop=recordVideo(renderer.domElement,audio,finish);
+      job.started=performance.now();
+      exportButton.disabled=false;
+      session.time=0;session.seek=true;session.paused=false;cameraReady=false;
+      $('pauseReplay').textContent='一時停止';
+      drawReplay(0);
+    }catch(error){job.stop?.(true);finish(null);$('pauseReplay').textContent='再生';alert(error.message);}
+  };
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden&&recording?.stop){recording.stop(true);exportButton.textContent='録画中止';}
+  });
   function stopReplay(){
+    recording?.stop?.(true);clearVideo();
     if(!playback)return;
     const previous=playback.previous;
     if(routeIndex!==previous.routeIndex)changeCourse(previous.routeIndex);
@@ -1185,7 +1229,7 @@ async function start(){
   };
   function drawReplay(dt){
     if(playback.loading)return;
-    if(!playback.paused)playback.time=Math.min(playback.clip.duration,playback.time+dt);
+    if(!playback.paused)playback.time=Math.min(playback.clip.duration,recording?.started!=null?(performance.now()-recording.started)/1000:playback.time+dt);
     if(playback.time>=playback.clip.duration){playback.paused=true;$('pauseReplay').textContent='再生';}
     $('replaySeek').value=playback.time;
     const pedals=applyReplay(playback.clip,playback.time,drive,track);
@@ -1218,6 +1262,10 @@ async function start(){
     const load=Math.min(.85,Math.abs(drive.u)/65+.18);
     audio.update(carSpec,rev,load,false,{limit:carSpec.engine.redline,active:rev>=carSpec.engine.redline-50},spatial);
     $('cameraName').textContent='REPLAY';
+    if(recording?.stop){
+      exportButton.textContent='録画 '+Math.floor(100*playback.time/playback.clip.duration)+'%・中止';
+      if(playback.time>=playback.clip.duration){recording.stop();recording.stop=null;}
+    }
     $('time').textContent=timeText(playback.time);
     $('lap').textContent=String(drive.lap).padStart(2,'0');
     drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText());

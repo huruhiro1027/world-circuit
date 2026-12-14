@@ -30,7 +30,7 @@ export function passbyAudio(carPosition,listener,heading,forward,lateral){
 export function createEngineAudio(buttons,onAfterfire){
   let context,filter,bass,gain,output,intakeTone,intakeGain,custom,source,voice,popBuffer,
     previousLoad=0,burstUntil=0,nextPop=0,muted=false,sonic=false,pending,error=false;
-  let sirenPath=null,sirenSource,sirenGain;
+  let compressor,sirenPath=null,sirenSource,sirenGain;
   const sirens=new Map();
   function updateSiren(path,spatial){
     if(path!==sirenPath||spatial?.seek){
@@ -129,7 +129,7 @@ export function createEngineAudio(buttons,onAfterfire){
       bass=context.createBiquadFilter();bass.type='lowshelf';bass.frequency.value=180;bass.gain.value=4.5;
       gain=context.createGain();gain.gain.value=0;
       output=context.createGain();output.gain.value=1;
-      const compressor=context.createDynamicsCompressor();
+      compressor=context.createDynamicsCompressor();
       compressor.threshold.value=-13;compressor.ratio.value=4;
       filter.connect(bass).connect(gain).connect(output);
       intakeTone=context.createOscillator();intakeTone.type='triangle';
@@ -170,7 +170,14 @@ export function createEngineAudio(buttons,onAfterfire){
   }
   for(const button of buttons)button.onclick=toggle;
   label();
-  return {unlock,toggle,enable,update(car,rpm,throttle,garage,limiter,spatial=null){
+  function attachRecording(stream){
+    if(context?.state!=='running')throw Error('音声を有効にしてから再試行してください。');
+    const mix=context.createMediaStreamDestination();
+    compressor.connect(mix);
+    stream.addTrack(mix.stream.getAudioTracks()[0]);
+    return ()=>compressor.disconnect(mix);
+  }
+  return {unlock,toggle,enable,attachRecording,update(car,rpm,throttle,garage,limiter,spatial=null){
     if(context?.state!=='running')return;
     const aboveMach=Boolean(spatial?.sonic);
     if(aboveMach!==sonic){
