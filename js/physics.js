@@ -141,16 +141,28 @@ export class DrivingState {
     const rearSlide=Math.atan2(v-b*this.yawRate,Math.max(.01,Math.abs(u)));
     const frontLong=clamp(frontPower+reverse*split-frontBrake*direction*(this.frontLocked?Math.cos(frontSlide):1),-frontLimit,frontLimit);
     const rearLong=clamp(rearPower+reverse*(1-split)-rearBrake*direction*(this.rearLocked?Math.cos(rearSlide):1)-(handbrake&&u>1?mass*4.9:0),-rearLimit,rearLimit);
-    const frontRoom=(this.frontLocked?.13:1)*Math.sqrt(Math.max(0,frontLimit**2-frontLong**2));
-    const rearRoom=(this.rearLocked?.13:1)*Math.sqrt(Math.max(0,rearLimit**2-rearLong**2));
+    // Extra lateral assistance for combined pedal/steering input in normal mode.
+    const cornerHelp=absOn&&!handbrake&&u>0?help*brake*clamp(Math.abs(delta)*9,0,1)*clamp((speed-4)/6,0,1)*(1-gravel):0;
+    const lateralScale=1+.28*cornerHelp;
+    const frontRoom=lateralScale*Math.sqrt(Math.max(0,frontLimit**2-frontLong**2));
+    const rearRoom=lateralScale*Math.sqrt(Math.max(0,rearLimit**2-rearLong**2));
     const frontPeak=1-(isFront?.21:.13)*clamp((Math.abs(frontSlip)-.14)/.58,0,1);
     const rearPeak=1-(isFront||car.rearGrip?.12:isAll?.16:.23)*clamp((Math.abs(rearSlip)-.15)/.48,0,1);
     // Give the driver's steering priority over braking within the friction circle.
     const trail=handbrake||this.frontLocked||u<=0?0:brake*clamp((speed-2)/5,0,1);
     const brakeSlip=trail*clamp((sideSlip-.19+.05*short)/.16,0,1);
-    const fyf=this.frontLocked ? -frontBrake*Math.sin(frontSlide)
+    let fyf=this.frontLocked ? -frontBrake*Math.sin(frontSlide)
       : -frontRoom*Math.tanh(frontSlip*(8.5+trail*4))*frontPeak*(1-brakeSlip*.55);
-    const fyr=this.rearLocked ? -rearBrake*Math.sin(rearSlide) : -rearRoom*Math.tanh(rearSlip*(8+trail*8))*rearPeak;
+    let fyr=this.rearLocked ? -rearBrake*Math.sin(rearSlide) : -rearRoom*Math.tanh(rearSlip*(8+trail*8))*rearPeak;
+    // Standard assist: build lateral force as the driver turns in, rather
+    // than waiting for rear slip. Scale by remaining grip at each axle.
+    const turnAssist=trail*help*clamp(Math.abs(delta)*14,0,1);
+    if(turnAssist>0&&!this.rearLocked){
+      const demand=clamp(u*u*Math.tan(delta)/(length*grip*g),-1,1);
+      const frontGoal=clamp((demand*frontRoom-frontLong*sin)/cos,-frontRoom,frontRoom);
+      fyf+=(frontGoal-fyf)*turnAssist*.80;
+      fyr+=(demand*rearRoom-fyr)*turnAssist*.68;
+    }
     const bankGravity=g*old.bank*Math.cos(this.heading-track.points[old.i].heading);
     const grade=g*Math.sin(old.pitch)*Math.cos(this.heading-track.points[old.i].heading);
     const rolling=mass*g*(.014+.012*shoulder+.019*gravel);
@@ -180,7 +192,8 @@ export class DrivingState {
     this.v=(v+(lateral-u*this.yawRate)*dt)*Math.exp(-dt*(1-lowSpeed)*11);
     const moment=a*(fyf*cos+frontLong*sin)-b*fyr;
     const alignedYaw=u*Math.tan(delta)/length;
-    const yawTarget=clamp(alignedYaw,-grip*g/Math.max(6,speed),grip*g/Math.max(6,speed));
+    const yawLimit=grip*g*lateralScale/Math.max(6,speed);
+    const yawTarget=clamp(alignedYaw,-yawLimit,yawLimit);
     const correction=clamp((yawTarget-this.yawRate)*2.8,-2.1,2.1)*stability
       +clamp((yawTarget-this.yawRate)*spinGuard*2.3,-7,7);
     const inertia=mass*(length*.49)**2;
@@ -190,10 +203,10 @@ export class DrivingState {
     // command a return to zero yaw just because lateral velocity builds up.
     const steerDemand=clamp(Math.abs(delta)*10,0,1);
     const recovery=clamp((sideSlip-.13+.04*short)/(.18-.06*short),0,1);
-    const desired=clamp(yawTarget,-1.8,1.8)*(.93-(.50+.13*short)*recovery);
+    const desired=clamp(yawTarget,-1.8,1.8)*(.93+.09*turnAssist-(.50+.13*short)*recovery);
     const support=help*clamp(trail*3.5,0,1)*Math.max(steerDemand,clamp(sideSlip*10,0,1));
     const brakeCorrection=clamp((desired-this.yawRate)*9-yawAccel,-12,12)*support;
-    this.esc=stability>.08||Math.abs(brakeCorrection)>.08;
+    this.esc=turnAssist>.08||stability>.08||Math.abs(brakeCorrection)>.08;
     const inertialYaw=this.yawRate+(yawAccel+brakeCorrection)*dt;
     const parkingYaw=this.u*Math.tan(delta)/length;
     this.yawRate=clamp(approach(inertialYaw,parkingYaw,(1-lowSpeed)*13,dt),-2.9,2.9);
@@ -226,7 +239,7 @@ export class DrivingState {
       this.yawRate*=.6;
       contact=track.project(this.x,this.z,contact.i);
     }
-    this.y=contact.y+.035;
+    this.y=contact.y;
     this.off=contact.d>track.h+.65;
     this.slip=Math.atan2(this.v,Math.max(2,Math.abs(this.u)))/radians;
     this.rearSlip=Math.max(Math.abs(rearSlip),handbrake&&speed>6?.27:0);

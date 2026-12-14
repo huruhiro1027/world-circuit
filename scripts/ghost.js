@@ -28,7 +28,7 @@ export function buildAIGhost(track,pp,wet,level='normal'){
     const j=(i+1)%n,p=points[i],q=points[j],duration=distance[i]/Math.max(1,(speed[i]+speed[j])*.5);
     while(nextFrame<=seconds+duration&&frames.length<9000){
       const f=duration?Math.max(0,(nextFrame-seconds)/duration):0;
-      frames.push([lerp(p.x,q.x,f),lerp(p.y,q.y,f)+.035,lerp(p.z,q.z,f),angle(p.heading,q.heading,f)]);
+      frames.push([lerp(p.x,q.x,f),lerp(p.y,q.y,f),lerp(p.z,q.z,f),angle(p.heading,q.heading,f)]);
       nextFrame+=step;
     }
     seconds+=duration;

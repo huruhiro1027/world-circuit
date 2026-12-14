@@ -75,7 +75,7 @@ async function start(){
     map:new T.CanvasTexture(shade),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2
   }));
   contactShadow.rotation.x=-Math.PI/2;
-  contactShadow.position.y=-.019;
+  contactShadow.position.y=.008;
   const effects=new TrackEffects(world);
   prepareGarage(garageScene,renderer);
 
@@ -246,7 +246,7 @@ async function start(){
       $('rollingStatus').hidden=!rolling;
       const p=track.points[gridIndex];
       const lateral=(slot%2?1:-1)*Math.min(2.1,track.h*.48);
-      const position=track.edge(gridIndex,lateral,.035);
+      const position=track.edge(gridIndex,lateral,0);
       drive.x=position.x;drive.z=position.z;drive.y=position.y;
       drive.heading=p.heading;drive.contact=track.project(drive.x,drive.z,gridIndex);
       home.hidden=true;roomDialog.close();keys.clear();renderer.domElement.focus({preventScroll:true});
@@ -1444,9 +1444,9 @@ function prepareGarage(scene,renderer){
   const base=new T.Mesh(new T.CylinderGeometry(4.05,4.1,.084,96),new T.MeshStandardMaterial({
     color:0x3c4853,roughness:.59,metalness:.24
   }));
-  base.position.y=-.049;base.receiveShadow=true;scene.add(base);
+  base.position.y=-.042;base.receiveShadow=true;scene.add(base);
   const ring=new T.Mesh(new T.RingGeometry(3.97,4,96),new T.MeshBasicMaterial({color:0xa7bf72}));
-  ring.rotation.x=-Math.PI/2;ring.position.y=-.003;scene.add(ring);
+  ring.rotation.x=-Math.PI/2;ring.position.y=.004;scene.add(ring);
 }
 function defaults(index){
   const car=cars[index];
