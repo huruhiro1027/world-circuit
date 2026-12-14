@@ -60,6 +60,22 @@ async function start(){
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias=-.00027;sun.shadow.normalBias=.046;
   world.add(hemi,sun,sun.target);
+  // Keep the static shadow map in world space. Contact shadows travel with
+  // the player independently, so cached scenery never shows an old car.
+  const shade=document.createElement('canvas');
+  shade.width=shade.height=128;
+  const shadeCtx=shade.getContext('2d');
+  for(let i=0;i<18;i++){
+    shadeCtx.fillStyle='rgba(0,0,0,.052)';
+    shadeCtx.beginPath();
+    shadeCtx.roundRect(i,i,128-i*2,23-i*.5);
+    shadeCtx.fill();
+  }
+  const contactShadow=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({
+    map:new T.CanvasTexture(shade),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2
+  }));
+  contactShadow.rotation.x=-Math.PI/2;
+  contactShadow.position.y=-.019;
   const effects=new TrackEffects(world);
   prepareGarage(garageScene,renderer);
 
@@ -573,6 +589,9 @@ async function start(){
     if(roadCar){world.remove(roadCar.root);roadCar.dispose();}
     if(displayCar){garageScene.remove(displayCar.root);displayCar.dispose();}
     roadCar=next;displayCar=preview;sun.shadow.needsUpdate=true;
+    roadCar.root.traverse(o=>{o.castShadow=false;});
+    contactShadow.scale.set(roadCar.width*1.36,roadCar.length*1.26,1);
+    roadCar.root.add(contactShadow);
     world.add(roadCar.root);garageScene.add(displayCar.root);
     const stat=[['PP',performancePoints(ppProfile(carSpec,tune))],['車両ID',carSpec.id],['出力',carSpec.hp+' PS'],['トルク',carSpec.torque+' Nm'],['車重',carSpec.kg+' kg'],['エンジン重量',carSpec.engineMass+' kg'],['排気量',carSpec.displacement.toFixed(2)+' L'],
       ['駆動',carSpec.drive],['速度制限',carSpec.speedLimiter?carSpec.top+' km/h':'なし'],['重量出力比',(carSpec.kg/carSpec.hp).toFixed(2)+' kg/PS']];
@@ -815,8 +834,25 @@ async function start(){
   let viewport=fit();
   new ResizeObserver(()=>{viewport=fit();}).observe($('stage'));
 
+  // Interpolate only presentation. Physics, online packets and replay
+  // sampling retain the exact fixed-step state.
+  const previousPose={state:null};
+  function rememberPose(){
+    previousPose.state=drive;
+    previousPose.x=drive.x;previousPose.y=drive.y;previousPose.z=drive.z;
+    previousPose.heading=drive.heading;previousPose.roll=drive.roll;previousPose.dive=drive.dive;
+    previousPose.slip=drive.slip;previousPose.steer=drive.steer;
+  }
   function drivingPose(dt){
-    const {x,y,z,heading,contact,u,roll,dive}=drive;
+    const {contact,u}=drive;
+    const p=previousPose;
+    if(playback||!cameraReady||p.state!==drive||Math.abs(p.x-drive.x)+Math.abs(p.z-drive.z)>6)rememberPose();
+    const t=Math.min(1,accumulator*120);
+    const mix=T.MathUtils.lerp;
+    const x=mix(p.x,drive.x,t),y=mix(p.y,drive.y,t),z=mix(p.z,drive.z,t);
+    const diff=drive.heading-p.heading;
+    const heading=p.heading+t*Math.atan2(Math.sin(diff),Math.cos(diff));
+    const roll=mix(p.roll,drive.roll,t),dive=mix(p.dive,drive.dive,t);
     const directionDelta=heading-track.points[contact.i].heading;
     const slope=contact.pitch*Math.cos(directionDelta)+contact.bank*Math.sin(directionDelta);
     const bank=contact.bank*Math.cos(directionDelta)-contact.pitch*Math.sin(directionDelta);
@@ -826,10 +862,10 @@ async function start(){
     roadCar.pose(dive,roll);
     roadCar.puff((performance.now()-fireAt)/(55+105*fireStrength),fireStrength);
     for(const w of roadCar.wheels){
-      w.knuckle.rotation.y=(w.front?drive.steer:0)-w.side*T.MathUtils.degToRad(w.front?carSpec.toeFront:carSpec.toeRear);
+      w.knuckle.rotation.y=(w.front?mix(p.steer,drive.steer,t):0)-w.side*T.MathUtils.degToRad(w.front?carSpec.toeFront:carSpec.toeRear);
       if(!(w.front?drive.frontLocked:drive.rearLocked))w.hub.rotation.x+=u/w.r*dt;
     }
-    roadCar.root.updateMatrixWorld(true);
+
     if(cameraMode===2){
       eye.set(...roadCar.eye);
       eye.y+=tune.ride/1000-roadCar.attitude.position.y;
@@ -838,7 +874,7 @@ async function start(){
       target.set(0,roadCar.eye[1]-.92,34).applyQuaternion(roadCar.root.quaternion).add(roadCar.root.position);
       camera.up.set(0,1,0).applyQuaternion(roadCar.root.quaternion).lerp(axisY,.72);
     }else{
-      const yaw=heading+T.MathUtils.degToRad(drive.slip)*.39;
+      const yaw=heading+T.MathUtils.degToRad(mix(p.slip,drive.slip,t))*.39;
       const dist=cameraMode===0?7.9:14.5;
       const height=cameraMode===0?2.62:6.5;
       eye.set(x-Math.sin(yaw)*dist,y+height,z-Math.cos(yaw)*dist);
@@ -851,7 +887,8 @@ async function start(){
     else camera.position.lerp(eye,1-Math.exp(-11*dt));
     camera.lookAt(target);
     cameraReady=true;
-    if(renderer.shadowMap.enabled){
+    if(renderer.shadowMap.enabled&&(sun.shadow.needsUpdate||
+        sun.target.position.distanceToSquared(roadCar.root.position)>12*12)){
       // Snap the light in its image plane to prevent crawling shadow edges.
       const center=sun.target.position.copy(roadCar.root.position);
       const texel=68/sun.shadow.mapSize.x;
@@ -1182,11 +1219,14 @@ async function start(){
         throttle,brake:inputMode==='keyboard'?keyboardBrake:Number(digital('brake')),steer:digitalSteer||(inputMode==='mobile'?touch.steer():0),
         handbrake:digital('handbrake')
       };
-      showPedals(input.throttle,input.brake);
+
       const longitudinal=drive.acceleration/9.81,lateral=drive.lateralG;
-      const signed=value=>(value>=0?'+':'')+value.toFixed(2);
-      $('steerReadout').textContent='舵角 '+T.MathUtils.radToDeg(drive.steer).toFixed(1)+'°';
-      $('gLoads').textContent='縦 '+signed(longitudinal)+' / 横 '+signed(lateral)+' G';
+      if(now>=nextHud){
+        showPedals(input.throttle,input.brake);
+        const signed=value=>(value>=0?'+':'')+value.toFixed(2);
+        $('steerReadout').textContent='舵角 '+T.MathUtils.radToDeg(drive.steer).toFixed(1)+'°';
+        $('gLoads').textContent='縦 '+signed(longitudinal)+' / 横 '+signed(lateral)+' G';
+      }
       const qualifying=eligible(race.rule,carSpec,tune);
       const fingerprint=JSON.stringify([tune.index,tune.engine,tune.weight,tune.tires,tune.ride,tune.camber,tune.wing,
         tune.assist,tune.abs,tune.tcs,tune.performance??{}]);
@@ -1202,7 +1242,9 @@ async function start(){
       const progress=completedLaps+(drive.timing?Math.max(0,Math.min(.999,drive.progress/track.n)):-.01);
       const countdown=online.tick(now,drive,progress);
       accumulator=countdown?0:accumulator+dt;
+      if(countdown)rememberPose();
       while(accumulator>=1/120){
+        if(accumulator<2/120)rememberPose();
         const started=drive.timing;
         const finished=drive.step(1/120,input,formationCar&&!started?formationCar:regulatedCar,tune,wet);
         if(inRace&&finished&&(!rules.enabled||!rules.trackLimits||finished.valid)){
@@ -1320,6 +1362,10 @@ async function start(){
 function setupMap(){
   const canvas=$('map'),ctx=canvas.getContext('2d'),w=canvas.width/2,h=canvas.height/2;
   ctx.setTransform(2,0,0,2,0,0);
+  const layer=document.createElement('canvas');
+  layer.width=canvas.width;layer.height=canvas.height;
+  const ink=layer.getContext('2d');
+  ink.setTransform(2,0,0,2,0,0);
   let scale,offsetX,offsetZ,path;
   return {
     build(track){
@@ -1333,10 +1379,12 @@ function setupMap(){
         if(i)path.lineTo(x,y);else path.moveTo(x,y);
       });
       if(!track.config.straight)path.closePath();
+      ink.clearRect(0,0,w,h);
+      ink.lineJoin='round';ink.strokeStyle='#7f98a8';ink.lineWidth=2.7;ink.stroke(path);
     },
     draw(state,markers=[]){
       ctx.clearRect(0,0,w,h);
-      ctx.lineJoin='round';ctx.strokeStyle='#7f98a8';ctx.lineWidth=2.7;ctx.stroke(path);
+      ctx.drawImage(layer,0,0,w,h);
       for(const {position,color} of markers){
         ctx.beginPath();ctx.arc(position.x*scale+offsetX,position.z*scale+offsetZ,3.5,0,Math.PI*2);
         ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#131c21';ctx.lineWidth=1.1;ctx.stroke();

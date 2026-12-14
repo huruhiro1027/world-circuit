@@ -133,6 +133,7 @@ export class TrackEffects {
     this.reset();
   }
   reset(){
+    this.puffMesh.visible=false;
     this.mark=0;this.markCount=0;this.markClock=0;this.puffIndex=0;this.puffClock=0;
     this.prev=[null,null,null,null];
     this.marks.geometry.setDrawRange(0,0);
@@ -156,6 +157,7 @@ export class TrackEffects {
     }
   }
   emit(position,wet,drive,speed){
+    this.puffMesh.visible=true;
     const p=this.puffs[this.puffIndex];
     this.puffIndex=(this.puffIndex+1)%this.puffs.length;
     const rand=this.random;
@@ -193,17 +195,21 @@ export class TrackEffects {
         }
         if(addPuff&&(smoke||wet&&speed>4))this.emit(p,wet,drive,speed);
     }
+    if(!this.puffMesh.visible)return;
+    let active=false;
     const attr=this.puffMesh.geometry.attributes;
     for(let i=0;i<this.puffs.length;i++){
       const p=this.puffs[i];
       p.life-=dt;
       if(p.life<=0){attr.opacity.setX(i,0);continue;}
+      active=true;
       p.p.addScaledVector(p.v,dt);
       p.size+=dt*(wet?1:2.2);
       attr.position.setXYZ(i,p.p.x,p.p.y,p.p.z);
       attr.size.setX(i,p.size);
       attr.opacity.setX(i,p.alpha*Math.min(1,p.life*2.2));
     }
+    this.puffMesh.visible=active;
     for(const a of Object.values(attr))a.needsUpdate=true;
   }
   frame(camera,dt,wet,pixelRatio){
