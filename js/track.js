@@ -25,6 +25,24 @@ const harborSpeedway={
     [-2830,-2820],[-1970,-2460],[-1180,-1830],[-560,-1120],[-150,-520],
   ],
 };
+// Join the two local GPS datasets in a single metric frame, using the
+// 24h bypasses instead of closing either of the standalone circuits.
+function enduranceRing(base){
+  const [lon,lat]=osmCircuits['osm-nord'][0];
+  const east=111195*Math.cos(lat*Math.PI/180);
+  const project=([x,y])=>[(x-lon)*east,(lat-y)*111195];
+  const gp=gps['de-1927'].map(project),north=osmCircuits['osm-nord'].map(project);
+  const via=(x,z)=>[gp[0][0]+x,gp[0][1]+z];
+  const points=[
+    ...gp.slice(0,113),via(-161,-114),via(-132,-129),via(-122,-154),
+    via(-125,-180),via(-140,-202),
+    ...north.slice(1016,-1),...north.slice(0,970),
+    via(238,-240),via(213,-233),via(191,-216),via(175,-185),...gp.slice(129,130)
+  ];
+  return {...base,points,terrainId:'osm-nord',layoutVersion:2,rankingCourse:32,
+    name:'ニュルブルクリンク 24h・改修版',width:11};
+}
+
 export const courses=[
   measured('jp-1962','鈴鹿サーキット','日本 / 三重',5807,13,18,{bridge:true}),
   measured('osm-tsukuba','筑波サーキット・コース2000','日本 / 茨城',2045,12,3),
@@ -40,7 +58,7 @@ export const courses=[
   measured('es-1991','カタルーニャ・サーキット','スペイン / モントメロー',4655,13,18),
   measured('at-1969','レッドブル・リンク','オーストリア / シュピールベルク',4318,13,31),
   measured('ca-1978','ジル・ヴィルヌーヴ・サーキット','カナダ / モントリオール',4361,12,5),
-  ...referenceCourses,
+  ...referenceCourses.map(c=>c.id==='nur_24h'?enduranceRing(c):c),
   {id:'straight-10k',name:'直線テストコース 10 km',location:'架空コース / 直線試験場',
     length:10000,width:20,profile:[0,0,0,0],original:true,straight:true,highSpeed:true,
     points:[[0,0],[0,2500],[0,5000],[0,7500],[0,10000]]},
@@ -171,9 +189,33 @@ export function createTrack(config) {
   if(open)dense.push(new T.Vector3(nodes.at(-1)[0],0,nodes.at(-1)[1]));
   const curve=new T.CatmullRomCurve3(dense,!open,'centripetal');
   curve.arcLengthDivisions=Math.max(dense.length*12,config.highSpeed?8000:1000);
-  const scale=config.length/curve.getLength(),n=Math.ceil(config.length/3.5);
+  let scale=config.length/curve.getLength();
+  const n=Math.ceil(config.length/3.5);
   const origin=curve.getPointAt(0);
   const samples=Array.from({length:n},(_,i)=>curve.getPointAt(i/(open?n-1:n)).sub(origin).multiplyScalar(scale));
+  if(config.id==='nur_24h'){
+    // Periodic Gaussian smoothing removes kinks at sparse survey vertices.
+    const raw=samples.map(v=>v.clone());
+    for(let i=0;i<n;i++){
+      let total=0;
+      samples[i].set(0,0,0);
+      for(let j=-13;j<=13;j++){
+        const w=Math.exp(-.5*(j/4)**2);
+        samples[i].addScaledVector(raw[(i+j+n)%n],w);total+=w;
+      }
+      samples[i].divideScalar(total);
+    }
+    // Re-space by arc length after filtering, including the timing seam.
+    const path=new T.CatmullRomCurve3(samples,true);
+    path.arcLengthDivisions=n*4;
+    const factor=config.length/path.getLength();
+    const aligned=path.getSpacedPoints(n);
+    scale*=factor;
+    for(let i=0;i<n;i++)samples[i].copy(aligned[i]).multiplyScalar(factor);
+    const shift=samples[0].clone();
+    origin.addScaledVector(shift,1/scale);
+    for(const p of samples)p.sub(shift);
+  }
   const bridge=config.bridge?buildCrossing(samples):null;
   const h=config.width/2;
   const wrap=open?i=>clamp(i,0,n-1):i=>(i%n+n)%n;
@@ -199,6 +241,8 @@ export function createTrack(config) {
         return lerp(y,rise,smoothstep(m,570,785)*(1-smoothstep(m,1170,1510)));
       }
     }
+    // Match the 24h relative profile to the Nordschleife terrain datum.
+    if(config.id==='nur_24h')return y-config.profile[0]+34;
     if(!bridge)return y;
     const [up,down]=bridge.offset(i);
     return lerp(lerp(y,lowHeight+8.6,up),lowHeight,down);
@@ -224,7 +268,7 @@ export function createTrack(config) {
       :clamp(-turn*.38,-.15,.15)+.013*Math.sin(i/n*14*Math.PI)+bowl;
     return {x:point.x,z:point.z,y:elevations[i],heading,bank,turn,pitch:Math.atan2(elevations[wrap(i+1)]-elevations[wrap(i-1)],config.length/n*2)};
   });
-  const banks=smoothSamples(points.map(point=>point.bank),4);
+  const banks=smoothSamples(points.map(point=>point.bank),config.id==='nur_24h'?10:4);
   points.forEach((point,i)=>{point.bank=banks[i];});
   if(config.startFraction!==undefined){
     const offset=wrap(Math.round(config.startFraction*n));
@@ -340,6 +384,11 @@ export function makeTrackScene(track,materials) {
   localMaps.push(line.material.map);
   line.rotation.set(-Math.PI/2,0,points[0].heading,'YXZ');
   line.quaternion.setFromEuler(new T.Euler(-Math.PI/2,points[0].heading,-Math.atan(points[0].bank),'YXZ'));
+  if(config.id==='nur_24h'){
+    const p=points[0];
+    line.quaternion.setFromEuler(new T.Euler(-p.pitch,p.heading,Math.atan(p.bank),'YXZ'))
+      .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));
+  }
   line.position.copy(edge(0,0,.036));
   const paintBar=(i,side,width,length,offset=0)=>{
     const bar=mesh(new T.PlaneGeometry(width,length),white);
@@ -384,7 +433,7 @@ export function makeTrackScene(track,materials) {
     }
     return result;
   }
-  const grid=terrainGrids[config.id];
+  const grid=terrainGrids[config.terrainId??config.id];
   const pad=480,size=bounds.getSize(new T.Vector3()),dx=size.x+pad*2,dz=size.z+pad*2;
   const nx=Math.min(360,Math.ceil(dx/6)),nz=Math.min(360,Math.ceil(dz/6));
   const margin=Math.hypot(dx/nx,dz/nz);
@@ -424,21 +473,6 @@ export function makeTrackScene(track,materials) {
     }
     return Math.min(grade,ceiling);
   }
-  // Continuous shoulders join the road and embankment. Leave the upper bridge deck clear.
-  const shoulderGrass=material(0x769652,{map:materials.grass,roughness:1});
-  for(const side of [-1,1]){
-    if(config.school){strip(...(side>0?[h,h+1.2]:[-h-1.2,-h]),-.025,shoulderGrass);continue;}
-    const shoulder=(i,d)=>{
-      const p=edge(i,side*d,-.05);
-      if(d>h+5.17)p.y=ground(p.x,p.z)-.04;
-      return p;
-    };
-    const clear=i=>!bridge||Math.abs(i-bridge.high)>13;
-    for(const [inner,outer] of [[h+5.16,h+8],[h+8,h+12],[h+12,h+19]]){
-      const a=side>0?inner:outer,b=side>0?outer:inner;
-      ribbon(i=>[shoulder(i,a),shoulder(i,b),shoulder(i+1,a),shoulder(i+1,b)],shoulderGrass,clear);
-    }
-  }
   const terrain=new T.PlaneGeometry(dx,dz,nx,nz);
   terrain.rotateX(-Math.PI/2);
   const center=bounds.getCenter(new T.Vector3()), pos=terrain.attributes.position, uvs=terrain.attributes.uv,cols=[];
@@ -452,6 +486,39 @@ export function makeTrackScene(track,materials) {
   terrain.setAttribute('color',new T.Float32BufferAttribute(cols,3));
   terrain.computeVertexNormals();
   mesh(terrain,turf);
+  // Interpolate the same diagonal used by PlaneGeometry so the shoulder
+  // terminates in the rendered hillside even where grid cells are large.
+  function terrainSurface(x,z){
+    const gx=clamp(((x-center.x)/dx+.5)*nx,0,nx-.00001);
+    const gz=clamp(((z-center.z)/dz+.5)*nz,0,nz-.00001);
+    const ix=Math.floor(gx),iz=Math.floor(gz),u=gx-ix,v=gz-iz;
+    const k=iz*(nx+1)+ix;
+    const left=pos.getY(k+nx+1),right=pos.getY(k+1);
+    return u+v<=1?pos.getY(k)*(1-u-v)+right*u+left*v
+      :pos.getY(k+nx+2)*(u+v-1)+left*(1-u)+right*(1-v);
+  }
+  // Continuous shoulders join the road and embankment. Leave the upper bridge deck clear.
+  const shoulderGrass=material(0x769652,{map:materials.grass,roughness:1});
+  for(const side of [-1,1]){
+    if(config.school){strip(...(side>0?[h,h+1.2]:[-h-1.2,-h]),-.025,shoulderGrass);continue;}
+    const shoulder=(i,d)=>{
+      if(config.id==='nur_24h'){
+        const p=edge(i,side*d,-.035);
+        // Stay inside the narrowest hairpin and retain an unbroken verge.
+        if(d>h+5.15)p.y=lerp(p.y,terrainSurface(p.x,p.z)-.22,(d-h-5.15)/(13.4-h-5.15));
+        return p;
+      }
+      const p=edge(i,side*d,-.05);
+      if(d>h+5.17)p.y=ground(p.x,p.z)-.04;
+      return p;
+    };
+    const clear=i=>!bridge||Math.abs(i-bridge.high)>13;
+    const bands=config.id==='nur_24h'?[[h+5.15,12],[12,13.4]]:[[h+5.16,h+8],[h+8,h+12],[h+12,h+19]];
+    for(const [inner,outer] of bands){
+      const a=side>0?inner:outer,b=side>0?outer:inner;
+      ribbon(i=>[shoulder(i,a),shoulder(i,b),shoulder(i+1,a),shoulder(i+1,b)],shoulderGrass,clear);
+    }
+  }
   const stamps=new Map();
   function instance(id,geometry,mat,position,scale,yaw=0,color=null) {
     if(!stamps.has(id))stamps.set(id,{geometry:geometry(),mat,items:[]});

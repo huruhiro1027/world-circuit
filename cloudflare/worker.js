@@ -7,7 +7,7 @@ const conditions=['sun','cloud','damp','rain'];
 const startModes=['standing','rolling'];
 const rules=['open',...Object.keys(ppRules)];
 const courseOK=n=>Number.isInteger(n)&&n>=0&&n<31&&n!==29;
-const rankingCourseOK=n=>courseOK(n)||n===31; // Revised driving-school layout.
+const rankingCourseOK=n=>courseOK(n)||n===31||n===32; // Revised driving-school and 24h layouts.
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 const invalid=(message='入力が不正です。',status=400)=>json({error:message},status);
 
