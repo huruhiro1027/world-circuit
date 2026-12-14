@@ -8,7 +8,7 @@ const rows=[
   ['left','左ステア','KeyA','ArrowLeft'],['right','右ステア','KeyD','ArrowRight'],
   ['handbrake','サイドブレーキ','Space',null],['up','シフトアップ','KeyE',null],
   ['reverse','前進・後退切替','KeyX',null],['down','シフトダウン','KeyQ',null],['camera','視点切替','KeyC',null],
-  ['restart','再スタート','KeyR',null],['garage','ガレージ','KeyG',null],['sound','ミュート','KeyM',null],
+  ['restart','再スタート','KeyR',null],['garage','ガレージ','KeyG',null],['sound','ミュート','KeyM',null],['rear','後方確認','KeyB',null],
 ];
 const storageKey='wc-keys-v1';
 const valid=code=>typeof code==='string'&&/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Numpad[0-9]|(Shift|Control)(Left|Right)|Bracket(Left|Right)|Comma|Period|Slash|Semicolon|Minus|Equal)$/.test(code);

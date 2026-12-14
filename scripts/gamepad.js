@@ -1,6 +1,6 @@
 const defaults=[
   ['throttle','アクセル',7],['brake','ブレーキ',6],['handbrake','サイドブレーキ',0],
-  ['camera','視点',3],['down','シフトダウン',4],['up','シフトアップ',5],
+  ['rear','後方確認',1],['camera','視点',3],['down','シフトダウン',4],['up','シフトアップ',5],
   ['restart','再スタート',8],['garage','ガレージ',9],['reverse','前進 / R',14]
 ];
 const labels=['A / ✕','B / ○','X / □','Y / △','LB / L1','RB / R1','LT / L2','RT / R2',
@@ -14,6 +14,7 @@ export function createGamepad(status,list,reset){
   let bindings={...initial},previous=new Set(),previousPad=null,caption='';
   try{
     const saved=JSON.parse(localStorage.getItem(storage));
+    if(saved&&saved.rear==null)saved.rear=[1,...labels.keys()].find(i=>!Object.values(saved).includes(i));
     const values=Object.keys(initial).map(key=>saved?.[key]);
     if(values.every(i=>Number.isInteger(i)&&i>=0&&i<labels.length)&&new Set(values).size===values.length)bindings=saved;
   }catch{}

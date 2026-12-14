@@ -189,6 +189,16 @@ export function createTrack(config) {
     });
   }
   const elevations=smoothSamples(samples.map((_,i)=>profile(config.profile,i/(open?n-1:n))),18).map((y,i)=>{
+    // Spa: compress at Eau Rouge, climb through the right and crest
+    // just as Raidillon opens onto Kemmel. Blend into the surveyed path.
+    if(config.id==='be-1925'){
+      const m=i*config.length/n;
+      if(m>570&&m<1510){
+        const ramp=(x,w)=>(x+Math.sqrt(x*x+w*w))/2;
+        const rise=-26-.072*(m-874)+.241*ramp(m-874,29)-.161*ramp(m-1114,39);
+        return lerp(y,rise,smoothstep(m,570,785)*(1-smoothstep(m,1170,1510)));
+      }
+    }
     if(!bridge)return y;
     const [up,down]=bridge.offset(i);
     return lerp(lerp(y,lowHeight+8.6,up),lowHeight,down);

@@ -1,4 +1,4 @@
-const trackLimitGrace=.25;
+const trackLimitGrace=.55;
 import {driveForce} from './powertrain.js';
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 const approach=(x,target,rate,dt)=>target+(x-target)*Math.exp(-rate*dt);
@@ -257,14 +257,14 @@ export class DrivingState {
     if(advance< -n/2)advance+=n;
     // Ranking tolerates the kerb and paved shoulder independently of surface grip.
     const excursion=contact.d-track.h;
-    this.trackLimitTime=excursion>1.4?this.trackLimitTime+dt:0;
-    const exceeded=excursion>2.4||this.trackLimitTime+1e-9>=trackLimitGrace;
+    this.trackLimitTime=excursion>2?this.trackLimitTime+dt:0;
+    const exceeded=excursion>3.5||this.trackLimitTime+1e-9>=trackLimitGrace;
     let finished=null;
     if(this.timing){
       this.elapsed+=dt;
       if(exceeded)this.lapInvalid=true;
     }
-    if(advance>0&&contact.i<old.i&&old.i>n-8&&contact.i<8){
+    if(!track.config.straight&&advance>0&&contact.i<old.i){
       if(!this.timing){
         this.timing=true;this.progress=0;this.elapsed=0;this.lapInvalid=exceeded;
       }else if(this.progress>n*.91){

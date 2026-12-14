@@ -22,36 +22,37 @@ export function ppProfile(car,tune){
 export function suggestTune(tune,target,style,evaluate,vehicle){
   const preferences={
     grip:{tires:['raceSoft','race','sport','street'],weight:2,wing:!vehicle.lockedAppearance,
-      performance:{brakeForce:115,top:260,finalDrive:4.20}},
+      performance:{brakeForce:115,finalDrive:4.20}},
     normal:{tires:['sport','street','race'],weight:0,wing:false,
-      performance:{brakeForce:100,top:285,finalDrive:3.65}},
+      performance:{brakeForce:100,finalDrive:3.65}},
     straight:{tires:['street','sport'],weight:0,wing:false,
-      performance:{brakeForce:95,top:420,finalDrive:2.80}},
+      performance:{brakeForce:95,finalDrive:2.80}},
   };
   const preset=preferences[style];
   if(!preset||!Number.isFinite(target))return null;
   const {transmission,gearbox}=tune.performance??{};
-  const performance={transmission,gearbox,...preset.performance,speedLimitMode:'on'};
+  const performance={transmission,gearbox,...preset.performance};
   if(vehicle.secret)Object.assign(performance,{
     yarisTorque:style==='straight'?2800:style==='grip'?1400:1000,
     yarisGrip:style==='grip'?150:100,yarisAero:style==='grip'?.85:.2,yarisGuard:130,
   });
   const candidate={...tune,performance,engine:style==='straight'?2:0,weight:preset.weight,wing:preset.wing,
     assist:'normal',abs:true,tcs:true};
-  const limits=[performance.top,Math.min(performance.top,220),Math.min(performance.top,170),130];
-  for(const [tier,top] of limits.entries())for(const ballast of [0,150,300]){
+  const key=vehicle.secret?'yarisTorque':'torque';
+  const ceiling=performance[key]??Math.round(vehicle.torque*(candidate.engine===2?1.3:1));
+  for(const tier of (vehicle.secret?[0,3]:[0]))for(const ballast of [0,150,300]){
     for(const tires of preset.tires){
-      const setup={...candidate,tires,performance:{...performance,top,ballast,powerPercent:5}};
+      const setup={...candidate,tires,performance:{...performance,ballast,[key]:Math.min(50,ceiling)}};
       if(tier===3&&vehicle.secret)Object.assign(setup.performance,{yarisGrip:style==='grip'?115:100,yarisAero:style==='grip'?.35:.2});
       if(evaluate(setup)>target)continue;
-      let low=5,high=100;
+      let low=setup.performance[key],high=ceiling;
       while(low<high){
         const mid=Math.ceil((low+high)/2);
-        setup.performance.powerPercent=mid;
+        setup.performance[key]=mid;
         if(evaluate(setup)<=target)low=mid;
         else high=mid-1;
       }
-      setup.performance.powerPercent=low;
+      setup.performance[key]=low;
       if(evaluate(setup)<=target)return setup;
     }
   }

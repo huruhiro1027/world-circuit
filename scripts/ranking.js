@@ -15,7 +15,7 @@ export function loadRanking(storage){
     if(saved?.players?.length&&Array.isArray(saved.records))data={...initial,...saved};
   }catch{}
   if(!Object.hasOwn(regulations,data.rule))data.rule='open';
-  const save=()=>{try{storage.setItem(key,JSON.stringify(data));}catch{}};
+  const save=()=>{try{storage.setItem(key,JSON.stringify(data));return true;}catch{return false;}};
   return {
     data,save,
     addPlayer(name){
@@ -32,13 +32,55 @@ export function loadRanking(storage){
       if(!Number.isFinite(ms)||ms<=0)return;
       const match=r=>['course','weather','rule','player'].every(k=>r[k]===context[k]);
       const index=data.records.findIndex(match);
-      if(index>=0&&data.records[index].ms<=ms)return;
+      if(index>=0&&data.records[index].ms<=ms)return '自己ベスト未更新';
       const entry={...context,ms,car};
       if(index<0)data.records.push(entry);else data.records[index]=entry;
-      save();
+      return save()?'自己ベスト更新':'端末保存失敗';
     }
   };
 }
 export function formatLap(ms){
   return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0');
+}
+
+// Persist only the fastest outstanding lap per leaderboard and player.
+// The server upsert is idempotent if a response is lost after a write.
+export function lapOutbox(storage,send,notify){
+  const prefix='wc-unsent-v1:';
+  const queue=new Map();
+  try{
+    for(let i=0;i<storage.length;i++){
+      const k=storage.key(i);
+      if(k?.startsWith(prefix)){
+        const value=JSON.parse(storage.getItem(k));
+        if(value?.ms>0)queue.set(k,value);
+      }
+    }
+  }catch{}
+  let busy=false;
+  async function flush(){
+    if(busy)return;
+    busy=true;
+    try{
+      for(const [k,value] of Array.from(queue)){
+        try{await send(value);}catch{continue;}
+        if(queue.get(k)!==value)continue;
+        queue.delete(k);
+        try{
+          const saved=JSON.parse(storage.getItem(k));
+          if(saved?.ms>=value.ms)storage.removeItem(k);
+        }catch{}
+      }
+    }finally{busy=false;notify(queue.size);}
+  }
+  function add(value){
+    const k=prefix+[value.course,value.weather,value.rule,value.player].join('/');
+    if(!(queue.get(k)?.ms<=value.ms)){
+      queue.set(k,value);
+      try{storage.setItem(k,JSON.stringify(value));}catch{}
+    }
+    notify(queue.size);
+    void flush();
+  }
+  return {add,flush};
 }

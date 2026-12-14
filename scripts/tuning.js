@@ -20,7 +20,6 @@ const categories=[
     ['displacement','排気量',.6,22,.01,'L'],
     ['intake','吸気方式',[['na','NA / 自然吸気'],['turbo','ターボ'],['supercharger','スーパーチャージャー']]],
     ['induction','過給特性',[['stock','標準'],['low','低回転型'],['high','高回転型']]],
-    ['powerPercent','出力リミッター',5,100,1,'%'],
     ['torque','基準トルク',50,1400,5,'Nm'],
     ['limit','レブリミット',4500,20000,50,'rpm'],['peakRpm','最大出力回転数',3000,19800,50,'rpm'],
 
@@ -31,8 +30,6 @@ const categories=[
     ['gearbox','変速機',[['standard','標準'],['dct','DCT'],['cvt','CVT']]],
     ['gearCount','ギア段数',4,12,1,'速'],
     ['finalDrive','ファイナルギア',2,6,.05,''],
-    ['speedLimitMode','速度リミッター',[['on','制限あり'],['off','制限なし']]],
-    ['top','設定速度',130,420,5,'km/h'],
     ...Array.from({length:12},(_,i)=>['gear'+(i+1),(i+1)+'速 ギア比',.45,5.8,.01,'']),
   ]],
   ['足回り・ブレーキ',[
@@ -60,7 +57,7 @@ const yarisCategory=['ヤリス専用チート',[
 function tuningValues(car,tune){
   const p=engineProfile(car);
   const raw=car.engineSetup;
-  const defaults={...car,powerPercent:raw.powerPercent??100,induction:raw.induction??'stock',gearbox:raw.gearbox??'standard',gearCount:p.ratios.length,speedLimitMode:car.speedLimiter?'on':'off',kg:car.chassisBaseline,torque:car.baseTorque,cgOffset:raw.cgOffset??0,cgHeight:Math.round(car.cgHeight*100),
+  const defaults={...car,induction:raw.induction??'stock',gearbox:raw.gearbox??'standard',gearCount:p.ratios.length,kg:car.chassisBaseline,torque:car.baseTorque,cgOffset:raw.cgOffset??0,cgHeight:Math.round(car.cgHeight*100),
     ballast:raw.ballast??0,ballastPosition:raw.ballastPosition??50,
     springFront:car.springFront*100,springRear:car.springRear*100,damperFront:car.damperFront*100,damperRear:car.damperRear*100,
     limit:p.redline,peakRpm:p.peak,cylinders:car.cylinders??(car.powertrain==='compact'?3:['gt','hybrid'].includes(car.powertrain)?6:4),
@@ -74,6 +71,8 @@ function tuningValues(car,tune){
 }
 export function setupTuning(garage,save){
   const pane=garage.querySelector('.tuningPane');
+  garage.querySelector('#garageAppearance').append(garage.querySelector('#garageImport'));
+  const chassisLabels=['ride','camber'].map(id=>garage.querySelector('#'+id).closest('label'));
   const ids=['engine','chassis','gearbox','suspension','aero','yaris'];
   garage.querySelector('.tuningReset').onclick=()=>save();
   return function refresh(car,tune){
@@ -83,7 +82,10 @@ export function setupTuning(garage,save){
     const focused=document.activeElement;
     const focusKey=pane.contains(focused)?focused.closest('details')?.dataset.key:null;
     drawDyno(garage.querySelector('.dyno'),car,car.engine);
-    pane.replaceChildren();
+    const quick=document.createElement('section');
+    quick.className='setupGroup';quick.id='setup-quick';
+    quick.innerHTML='<h3>クイックアクセス</h3>';
+    pane.replaceChildren(quick);
     sections.forEach(([title,fields],index)=>{
       const section=document.createElement('section'),heading=document.createElement('h3');
       section.className='setupGroup';
@@ -92,7 +94,7 @@ export function setupTuning(garage,save){
       for(const [key,title,min,max,step,unit,format] of fields){
         if(values.gearbox==='cvt'&&(key==='transmission'||key==='gearCount'||/^gear\d+$/.test(key)))continue;
         if(car.secret&&['torque','tireGrip','downforce'].includes(key))continue;
-        if(values[key]===undefined||key==='frontSplit'&&car.drive!=='AWD'||key==='top'&&!car.speedLimiter||key==='induction'&&car.intake!=='turbo')continue;
+        if(values[key]===undefined||key==='frontSplit'&&car.drive!=='AWD'||key==='induction'&&car.intake!=='turbo')continue;
         const row=document.createElement('details'),name=document.createElement('summary');
         row.dataset.key=key;row.open=expanded.has(key);
         row.className='tuningRow';name.textContent=title;row.append(name);
@@ -127,11 +129,28 @@ export function setupTuning(garage,save){
         }
         section.append(row);
       }
+      if(section.id==='setup-suspension')section.append(...chassisLabels);
+      if(section.id==='setup-gearbox'){
+        const group=document.createElement('details');
+        group.className='tuningRow';group.dataset.key='ratios';group.open=expanded.has('ratios');
+        group.innerHTML='<summary>ギア比・ファイナル</summary>';
+        for(const item of section.querySelectorAll('details')){
+          if(!/^(gear[0-9]+|finalDrive)$/.test(item.dataset.key))continue;
+          const label=document.createElement('label'),input=item.querySelector('input');
+          label.append(input.getAttribute('aria-label'),item.querySelector('output'),input);
+          group.append(label);item.remove();
+        }
+        section.append(group);
+      }
       pane.append(section);
     });
+    for(const key of ['transmission','brakeForce','tireGrip','yarisGrip','downforce','yarisAero']){
+      const field=pane.querySelector('[data-key="'+key+'"]');
+      if(field)quick.append(field);
+    }
     if(focusKey){
       const row=pane.querySelector('[data-key="'+focusKey+'"]');
-      (row?.querySelector('[aria-pressed=true],input')??row?.querySelector('summary'))?.focus({preventScroll:true});
+      (Array.from(row?.querySelectorAll('input')??[]).find(el=>el.getAttribute('aria-label')===focused.getAttribute('aria-label'))??row?.querySelector('[aria-pressed=true],input')??row?.querySelector('summary'))?.focus({preventScroll:true});
     }
   };
 }

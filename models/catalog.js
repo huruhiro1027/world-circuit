@@ -14,19 +14,27 @@ const supplied=[
   {file:'roba',name:'ロバ',hp:13,torque:21,kg:280,top:46,drive:'FR',length:2.38,width:.88,roof:1.76,
     color:'#896747',powertrain:'compact',cylinders:3,yaw:90,integratedWheels:true,camera:[0,1.88,.55],animal:true},
 ];
+// Side silhouettes of the stock meshes. Axle centres in 80 longitudinal bins
+// (rear bumper = 0), rolling radius and sill correction in metres.
+const arches={
+  rz34:[17,63,.321,.105],gtr:[17,64,.35,.084],'gr-sports':[16,64,.313,.13],
+  anime:[16,63,.317,.12],'black-sedan':[18,66,.345,.093],
+  'pro-box':[17,64,.318,.094],moko:[13,67,.267,.09],
+  silver:[13,64,.294,.102],rocket:[20,64,.31,.10]
+};
 export const CUSTOM_VEHICLES=supplied.map(({file,...data})=>({
   id:'glb-'+file,shape:'coupe',powertrain:'gt',cylinders:6,cd:.33,downforce:.14,wing:false,
   url:'./models/'+file+'.glb',yaw:0,paintMaterials:['BodyPaint'],...data,
   wheelMode:data.integratedWheels?'auto':'manual',
-  manualBodyLift:data.integratedWheels?0:.10
+  archFit:arches[file],manualBodyLift:data.integratedWheels?0:.10
 }));
 
 // Original supplied meshes and textures, with game-specific specifications.
 export const FIXED_ASSET_VEHICLES=[
   {id:'amg-gt-black-series',name:'Mercedes-AMG GT Black Series',length:4.60,width:2.02,roof:1.28,
-    wheelFit:{radius:.34,front:.30,rear:.30,track:.77,lift:.16},kg:1615,torque:800,top:325,color:'#252832',cd:.37,downforce:.57},
+    wheelFit:{radius:.322,front:.269,rear:.291,track:.77,lift:.092},rearGrip:1.14,spinGuard:.52,yawResponse:.95,kg:1615,torque:800,top:325,color:'#252832',cd:.37,downforce:.57},
   {id:'vantage-safety-car',name:'Aston Martin Vantage Safety Car',unlock:'safe',
-    length:4.49,width:1.94,roof:1.31,wheelFit:{radius:.34,front:.30,rear:.30,track:.77,lift:.16},kg:1570,torque:685,top:310,color:'#25635c',cd:.34,downforce:.23},
+    length:4.49,width:1.94,roof:1.31,wheelFit:{radius:.331,front:.264,rear:.298,track:.78,lift:.103},kg:1570,torque:685,top:310,color:'#25635c',cd:.34,downforce:.23},
 ].map(car=>({
   shape:'coupe',drive:'FR',powertrain:'v8',cylinders:8,wing:false,
   lockedAppearance:true,wheelMode:'manual',

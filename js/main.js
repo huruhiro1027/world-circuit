@@ -5,7 +5,7 @@ import {createOnlineRace,onlineRequest,sampleRelayPose} from '../scripts/online.
 import {loadReplays,applyReplay} from '../scripts/replay.js';
 import {setupTouch} from '../scripts/mobile.js';
 import {createGamepad} from '../scripts/gamepad.js';
-import {regulations,eligible,loadRanking,formatLap} from '../scripts/ranking.js';
+import {regulations,eligible,loadRanking,lapOutbox,formatLap} from '../scripts/ranking.js';
 import {configureControls,rampPedal} from '../scripts/controls.js';
 import {createEngineAudio,passbyAudio} from '../scripts/audio.js';
 import {setupTuning} from '../scripts/tuning.js';
@@ -303,6 +303,14 @@ async function start(){
       $('roomChoices').hidden=false;$('roomLobby').hidden=true;
     }
   });
+  const outbox=lapOutbox(localStorage,
+    value=>onlineRequest('rankings',value,AbortSignal.timeout(8000)),
+    count=>{
+      $('syncStatus').textContent=count?'ランキング送信待ち '+count+'件 · 自動再試行':'';
+      if(!count&&$('rankingDialog').open&&$('rankingOnline').checked)showRanking();
+    });
+  addEventListener('online',()=>void checkOnline());
+  setInterval(()=>{if(service)void outbox.flush();},30000);
   async function checkOnline(){
     try{
       const status=await onlineRequest('status',undefined,AbortSignal.timeout(3000));
@@ -316,7 +324,7 @@ async function start(){
     }
     $('onlineMatch').hidden=!service;
     $('rankingOnlineLabel').hidden=!service;
-    if(service)$('rankingOnline').checked=true;
+    if(service){$('rankingOnline').checked=true;void outbox.flush();}
     if($('rankingDialog').open)showRanking();
     if(roomDialog.open&&!online.active)$('roomStatus').textContent=connectionMessage;
   }
@@ -410,7 +418,7 @@ async function start(){
   $('homeSolo').onclick=()=>{online.stop();home.hidden=true;restart();$('openPaddock').click();};
   $('homeBack').onclick=()=>{online.stop();if(playback)stopReplay();setGarage(false);home.hidden=false;keys.clear();};
   function submitOnline(ms){
-    if(!service)return;
+    if(!service&&location.hostname!=='world-circuit.piromamr1027.workers.dev')return;
     const person=race.players.find(p=>p.id===race.player);
     if(!person)return;
     let player=person.id;
@@ -418,9 +426,10 @@ async function start(){
       try{
         player=localStorage.getItem('wc-online-player')??crypto.randomUUID();
         localStorage.setItem('wc-online-player',player);
-      }catch{return;}
+      }catch{$('syncStatus').textContent='プレイヤーID保存失敗';return;}
     }
-    void onlineRequest('rankings',{...scope(),player,name:person.name.slice(0,32),car:carSpec.name,ms,pp:performancePoints(ppProfile(carSpec,tune))}).catch(()=>{});
+    outbox.add({...scope(),player,name:person.name.slice(0,32),car:carSpec.name,ms,pp:performancePoints(ppProfile(carSpec,tune))});
+    if(!service)void checkOnline();
   }
   let lapContext=null;
   function raceStatus(){
@@ -435,7 +444,7 @@ async function start(){
     $('racePlayer').replaceChildren(...race.players.map(p=>new Option(p.name,p.id)));
     $('racePlayer').value=race.player;
     $('raceRegulation').value=race.rule;
-    $('ruleDescription').textContent=regulations[race.rule].rule+'。縁石・緑の路肩は走行可。車体中心が舗装端から1.4 m超の状態が0.25秒続くか、2.4 mを超えるとラップ無効。';
+    $('ruleDescription').textContent=regulations[race.rule].rule+'。縁石・緑の路肩は走行可。車体中心が舗装端から2 m超の状態が0.55秒続くか、3.5 mを超えるとラップ無効。';
     $('rankingScope').textContent=track.config.name+' / '+({sun:'晴れ',cloud:'曇り',damp:'小雨',rain:'雨'}[weather]);
     const view=++rankingView;
     if(service&&$('rankingOnline').checked&&!track.config.straight){
@@ -478,7 +487,7 @@ async function start(){
     const next=suggestTune(tune,target,button.dataset.ppPreset,evaluate,cars[tune.index]);
     if(!next){$('presetStatus').textContent='この車両では上限 '+target+' PP に収まる組み合わせがありません。';return;}
     tune=next;syncControls();rebuildCar();restart();
-    $('presetStatus').textContent=button.textContent.trim()+'を適用 · '+evaluate(tune)+' / '+target+' PP（出力 '+tune.performance.powerPercent+'%）';
+    $('presetStatus').textContent=button.textContent.trim()+'を適用 · '+evaluate(tune)+' / '+target+' PP';
   };
   $('openRanking').onclick=()=>{keys.clear();showRanking();$('rankingDialog').showModal();};
   $('rankingOnline').onchange=showRanking;
@@ -495,7 +504,7 @@ async function start(){
   $('keySettings').onclick=()=>{keys.clear();controls.open();};
   const pressed=action=>[...keys].some(code=>controls.action(code)===action);
   function showBindings(){
-    for(const [button,action] of [['camera','camera'],['reset','restart'],['garageToggle','garage'],['sound','sound']]){
+    for(const [button,action] of [['camera','camera'],['rear','rear'],['reset','restart'],['garageToggle','garage'],['sound','sound']]){
       $(button).querySelector('kbd').textContent=controls.primary(action);
     }
     const shift=carSpec?.transmission==='MT'?'　シフト '+controls.labels('down')+' ↓ / '+controls.labels('up')+' ↑':'';
@@ -568,11 +577,13 @@ async function start(){
     $('surface').textContent=c.label;refreshGhost();
   }
   function changeCamera(){
+    if(lookingBack)rearView(false);
     cameraMode=(cameraMode+1)%3;
     cameraReady=false;
     $('cameraName').textContent=['CHASE','FAR CHASE','BONNET'][cameraMode];
   }
   function restart(){
+    if($('rear').ariaPressed==='true')rearView(false);
     soloResult=null;lapReplay.reset();$('rollingStatus').hidden=true;
     if(!playback)replays.reset();
     fireAt=-Infinity;
@@ -594,7 +605,7 @@ async function start(){
     roadCar.root.add(contactShadow);
     world.add(roadCar.root);garageScene.add(displayCar.root);
     const stat=[['PP',performancePoints(ppProfile(carSpec,tune))],['車両ID',carSpec.id],['出力',carSpec.hp+' PS'],['トルク',carSpec.torque+' Nm'],['車重',carSpec.kg+' kg'],['エンジン重量',carSpec.engineMass+' kg'],['排気量',carSpec.displacement.toFixed(2)+' L'],
-      ['駆動',carSpec.drive],['速度制限',carSpec.speedLimiter?carSpec.top+' km/h':'なし'],['重量出力比',(carSpec.kg/carSpec.hp).toFixed(2)+' kg/PS']];
+      ['駆動',carSpec.drive],['変速',carSpec.transmission],['重量出力比',(carSpec.kg/carSpec.hp).toFixed(2)+' kg/PS']];
     $('specs').replaceChildren(...stat.map(([name,value])=>{
       const box=document.createElement('div'),strong=document.createElement('b');
       box.textContent=name;strong.textContent=value;box.append(strong);return box;
@@ -738,6 +749,20 @@ async function start(){
   }
   $('track').onchange=e=>{changeCourse(Number(e.target.value));e.target.blur();};
   $('weather').onchange=e=>{changeWeather(e.target.value);e.target.blur();};
+  const rearPosition=$('rearPosition');
+  try{rearPosition.value=localStorage.getItem('wc-rear-position')||'bar';}catch{}
+  function placeRear(){
+    $('rear').dataset.position=rearPosition.value;
+    try{localStorage.setItem('wc-rear-position',rearPosition.value);}catch{}
+  }
+  rearPosition.onchange=placeRear;placeRear();
+  let lookingBack=false;
+  function rearView(on){
+    lookingBack=on;cameraReady=false;
+    $('rear').setAttribute('aria-pressed',String(on));
+    $('cameraName').textContent=on?'REAR':['CHASE','FAR CHASE','BONNET'][cameraMode];
+  }
+  $('rear').onclick=e=>{driveAction('rear');e.currentTarget.blur();};
   $('camera').onclick=e=>{changeCamera();e.currentTarget.blur();};
   $('reset').onclick=e=>{driveAction('restart');e.currentTarget.blur();};
   function setGarage(open){
@@ -787,6 +812,7 @@ async function start(){
     driveAction(action);
   });
   function driveAction(action){
+    if(action==='rear')rearView(!lookingBack);
     if(action==='camera')changeCamera();
     if(document.body.classList.contains('online-racing')&&action==='restart')return;
     if(action==='restart'){if(online.active)online.stop('再スタートで対戦を終了しました。');restart();}
@@ -866,7 +892,12 @@ async function start(){
       if(!(w.front?drive.frontLocked:drive.rearLocked))w.hub.rotation.x+=u/w.r*dt;
     }
 
-    if(cameraMode===2){
+    if(lookingBack&&!playback){
+      const distance=roadCar.length/2+.18,dx=Math.sin(heading),dz=Math.cos(heading);
+      eye.set(x-distance*dx,y+1.35,z-distance*dz);
+      target.set(x-25*dx,y+.95-25*slope,z-25*dz);
+      camera.up.copy(axisY);
+    }else if(cameraMode===2){
       eye.set(...roadCar.eye);
       eye.y+=tune.ride/1000-roadCar.attitude.position.y;
       eye.z-=.32;
@@ -883,7 +914,7 @@ async function start(){
       target.set(x+Math.sin(yaw)*(cameraMode===0?7.2:12),y+.67,z+Math.cos(yaw)*(cameraMode===0?7.2:12));
       camera.up.copy(axisY);
     }
-    if(!cameraReady||cameraMode===2)camera.position.copy(eye);
+    if(!cameraReady||lookingBack||cameraMode===2)camera.position.copy(eye);
     else camera.position.lerp(eye,1-Math.exp(-11*dt));
     camera.lookAt(target);
     cameraReady=true;
@@ -1285,7 +1316,7 @@ async function start(){
           const valid=finished.valid&&qualifying&&Boolean(lapContext?.qualifying);
           soloResult={seconds:finished.seconds,valid,showUntil:now+5000};
           if(valid){
-            ranking.record({course:track.config.name,weather,rule:race.rule,player:race.player,pp:performancePoints(ppProfile(carSpec,tune))},finished.seconds,carSpec.name);
+            soloResult.note=ranking.record({course:track.config.name,weather,rule:race.rule,player:race.player,pp:performancePoints(ppProfile(carSpec,tune))},finished.seconds,carSpec.name);
             submitOnline(Math.round(finished.seconds*1000));
             if(referenceRun){
               const result=savedGhosts.save(referenceKey,finished.seconds,lapReplay.snapshot(),referenceRun.seconds);
@@ -1369,7 +1400,7 @@ async function start(){
         $('lampRev').classList.toggle('active',drive.revCut);
         raceStatus();
         $('tireTemps').textContent='タイヤ温度  前 '+Math.round(drive.frontTemp??29)+'°C / 後 '+Math.round(drive.rearTemp??29)+'°C';
-        $('slip').textContent=soloResult&&now<soloResult.showUntil?'前周 '+timeText(soloResult.seconds)+(soloResult.valid?'':' · 記録無効'):drive.endOfStraight?'終点 · Rキーでリスタート':Math.abs(drive.slip)>9&&Math.abs(drive.u)>5?'DRIFT '+Math.round(Math.abs(drive.slip))+'°':'';
+        $('slip').textContent=soloResult&&now<soloResult.showUntil?'前周 '+timeText(soloResult.seconds)+(soloResult.valid?' · '+soloResult.note:' · 記録無効'):drive.endOfStraight?'終点 · Rキーでリスタート':Math.abs(drive.slip)>9&&Math.abs(drive.u)>5?'DRIFT '+Math.round(Math.abs(drive.slip))+'°':'';
       }
     }
   }

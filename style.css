@@ -266,3 +266,26 @@ body:has(#homeScreen:not([hidden]))>header .toolbar {display:none}
 
 #rollingStatus{position:absolute;left:50%;top:15px;transform:translateX(-50%);color:#e8ffac;background:#122719e8;padding:6px 10px;border-radius:4px;font-weight:700}
 #sirenDrive[aria-pressed="true"]{color:#ffe2d6;border-color:#f78465}
+
+#rear[aria-pressed=true]{background:#dff584;color:#101820}
+#garage .tune{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;grid-auto-rows:max-content}
+#garage .tuningPane{display:contents}
+#garage .setupGroup{min-width:0;margin:0;padding:10px;border-radius:9px;background:#101a26}
+#garage .setupGroup h3{padding-top:2px}
+#setup-quick{order:1}#setup-upgrade{order:2}#setup-tires{order:3}#setup-engine{order:4}
+#setup-gearbox{order:5}#setup-suspension{order:6}#setup-chassis{order:7}#setup-aero{order:8}
+#garageAppearance,#setup-yaris{order:9;grid-column:1/-1}
+#garageAppearance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#garage .engineChoices{grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))}
+#garage [data-key=ratios] label{display:grid;grid-template-columns:1fr auto;margin-top:12px}
+#garage [data-key=ratios] input{grid-column:1/-1;width:100%}
+#garage summary{display:flow-root;overflow-wrap:anywhere}
+@media(max-width:900px){#garage .tune,#garageAppearance{grid-template-columns:minmax(0,1fr)}}
+
+#syncStatus{position:absolute;top:22%;right:12px;background:#111d;color:#ffd272;padding:6px;font-size:12px}
+#syncStatus:empty{display:none}
+
+#rear:is([data-position=left],[data-position=right]){position:fixed;top:47vh;padding:14px;z-index:4}
+#rear[data-position=left]{left:12px}
+#rear[data-position=right]{right:12px}
+body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}

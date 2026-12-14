@@ -38,8 +38,7 @@ export function specs(v, tune) {
   const ballast=custom.ballast??0;
   const frontWeight=(baseMass*center+ballast*(custom.ballastPosition??50)/100)/(baseMass+ballast);
   const baseTorque=v.secret?(custom.yarisTorque??Math.round(v.torque*boost)):custom.torque??Math.round(v.torque*boost);
-  const powerPercent=T.MathUtils.clamp(custom.powerPercent??100,5,100);
-  const torque=Math.round(baseTorque*build.torqueFactor*powerPercent/100);
+  const torque=Math.round(baseTorque*build.torqueFactor);
   const powerRpm=engineProfile({...v,drive,intake:build.intake,engineSetup:custom}).peak;
   const hp=Math.round(torque*powerRpm/(60*735.5/(2*Math.PI)));
   const percent=key=>custom[key]==null?undefined:custom[key]/100;
@@ -48,9 +47,9 @@ export function specs(v, tune) {
     cgHeight:(custom.cgHeight??53)/100,springFront:(custom.springFront??100)/100,springRear:(custom.springRear??100)/100,
     damperFront:(custom.damperFront??100)/100,damperRear:(custom.damperRear??100)/100,
     toeFront:custom.toeFront??0,toeRear:custom.toeRear??0,
-    top:custom.top??Math.round(v.top*Math.cbrt(boost)),speedLimiter:custom.speedLimitMode!=='off',drive,layout,frontWeight,baseFrontWeight:rawCenter,
+    top:Math.round(v.top*Math.cbrt(boost)),speedLimiter:false,drive,layout,frontWeight,baseFrontWeight:rawCenter,
     frontSplit:percent('frontSplit')??v.frontSplit,brakeBalance:percent('brakeBalance')??T.MathUtils.clamp(frontWeight+.14,.56,.76),brakeForce:percent('brakeForce'),
-    tireGrip:v.secret?(percent('yarisGrip')??v.tireGrip):(percent('tireGrip')??v.tireGrip),spinGuard:v.secret?(percent('yarisGuard')??v.spinGuard):0,yawResponse:percent('yawResponse')??v.yawResponse,aeroFront:percent('aeroFront'),
+    tireGrip:v.secret?(percent('yarisGrip')??v.tireGrip):(percent('tireGrip')??v.tireGrip),spinGuard:v.secret?(percent('yarisGuard')??v.spinGuard):(drive==='FR'?v.spinGuard??0:0),yawResponse:percent('yawResponse')??v.yawResponse,aeroFront:percent('aeroFront'),
     cd:custom.cd??v.cd,downforce:v.secret?(custom.yarisAero??v.downforce):custom.downforce??v.downforce,cylinders:custom.cylinders??stockEngine(v),
     transmission:custom.gearbox==='cvt'?'AT':custom.transmission??v.transmission??'AT',engineSetup:custom};
 }
@@ -189,6 +188,44 @@ function finishMap(){
   }
   return paintRoughness;
 }
+// Infer empty wheel arches from the lower silhouette. Reject noisy or filled
+// arches so one-piece cars don't acquire a duplicate set of wheels.
+const fitCache=new WeakMap();
+function measureArches(asset,model,width,length,ride,yaw){
+  const key=[width,length,yaw].join('/');
+  if(fitCache.get(asset)?.key===key)return fitCache.get(asset).result;
+  const floor=new Float32Array(80).fill(Infinity),point=new T.Vector3();
+  model.traverseVisible(o=>{
+    const vertices=o.geometry?.attributes.position;
+    if(!vertices||!o.isMesh)return;
+    for(let i=0;i<vertices.count;i++){
+      point.fromBufferAttribute(vertices,i).applyMatrix4(o.matrixWorld);
+      if(Math.abs(point.x)<width*.36)continue;
+      const bin=Math.floor((point.z/length+.5)*80);
+      if(bin>=0&&bin<80)floor[bin]=Math.min(floor[bin],point.y-ride);
+    }
+  });
+  function axle(start,end){
+    let best=null;
+    for(let i=start;i<end;i++){
+      const cap=Array.from(floor.slice(i-3,i+4)).sort((a,b)=>a-b)[3];
+      const edge=Math.max(Math.min(...floor.slice(i-10,i-6)),Math.min(...floor.slice(i+7,i+11)));
+      const score=cap-edge;
+      if(cap>.32&&cap<.89&&score>.22&&score>(best?.score??0))best={i:i+.5,cap,score};
+    }
+    return best;
+  }
+  const rear=axle(10,24),front=axle(56,70);
+  let result=null;
+  if(front&&rear&&Math.abs(front.cap-rear.cap)<.18){
+    const cap=(front.cap+rear.cap)/2;
+    const radius=T.MathUtils.clamp((cap+.07)/2,.215,.43);
+    result=[rear.i,front.i,radius,T.MathUtils.clamp(2*radius+.03-cap,.01,.19)];
+  }
+  fitCache.set(asset,{key,result});
+  return result;
+}
+
 export function makeCar(v,tune,imported=null) {
   const root=new T.Group(), attitude=new T.Group(), body=new T.Group();
   root.add(attitude);
@@ -197,6 +234,7 @@ export function makeCar(v,tune,imported=null) {
   const paint=new T.MeshStandardMaterial({color:tune.paint,roughness:.31,roughnessMap:finishMap(),metalness:.49,envMapIntensity:1.25});
   let width=v.width,length=v.length,roof=v.roof;
   const removedWheels={},outlets=[];
+  let arches=null;
   let colored=0,sideways=false;
   const ownedMaterials=new Set([paint]);
   if(imported) {
@@ -253,7 +291,13 @@ export function makeCar(v,tune,imported=null) {
       const position=(center.z>0?'F':'R')+(center.x>0?'L':'R');
       register(position,object);
     });
-    if(v.wheelFit){model.position.y+=v.wheelFit.lift;roof+=v.wheelFit.lift;}
+    if(!matched.size&&!v.lockedAppearance){
+      const original=imported.userData.catalogUrl===v.url&&v.url&&tune.yaw===(v.yaw??0);
+      if(!original||!v.integratedWheels)
+        arches=original&&v.archFit?v.archFit:measureArches(imported,model,width,length,body.position.y,tune.yaw);
+    }
+    if(arches){model.position.y+=arches[3];roof+=arches[3];}
+    else if(v.wheelFit){model.position.y+=v.wheelFit.lift;roof+=v.wheelFit.lift;}
     else if(!v.lockedAppearance&&tune.wheelMode==='manual'&&!matched.size)model.position.y+=v.manualBodyLift??.21;
     root.updateMatrixWorld(true);
     source.traverse(object=>{
@@ -303,16 +347,18 @@ export function makeCar(v,tune,imported=null) {
   const wheels=[];
   for(const [position,side,front] of [['FL',1,true],['FR',-1,true],['RL',1,false],['RR',-1,false]]) {
     const placement=removedWheels[position];
-    if(imported&&!placement&&!v.wheelFit&&tune.wheelMode!=='manual') continue;
+    if(imported&&!placement&&!arches&&!v.wheelFit&&tune.wheelMode!=='manual') continue;
     const offset=imported?tune.wheelOffsets?.[front?'front':'rear']:null;
-    const baseRadius=placement?.r ?? v.wheelFit?.radius ?? (v.shape==='wagon'?.29:.33);
+    const baseRadius=placement?.r ?? arches?.[2] ?? v.wheelFit?.radius ?? (v.shape==='wagon'?.29:.33);
     const r=T.MathUtils.clamp(baseRadius+(offset?.radius??0)/1000,.12,.70);
     if(r<.03)continue;
     const knuckle=new T.Group(),tilt=new T.Group(),hub=wheelStyle(tune.wheels,r,placement?Math.sign(placement.center.x)||side:side);
     root.add(knuckle);
-    if(placement)knuckle.position.copy(placement.center);
-    else if(v.wheelFit)knuckle.position.set(side*width*v.wheelFit.track/2,r,length*(front?v.wheelFit.front:-v.wheelFit.rear));
-    else knuckle.position.set(side*(width*.50-r*.13),r,length*(front?.333:-.325));
+    const trackHalf=Math.max(.05,width*.5-r*.46-.01);
+    if(placement)knuckle.position.set(side*Math.min(trackHalf,Math.abs(placement.center.x)),r,placement.center.z);
+    else if(arches)knuckle.position.set(side*trackHalf,r,length*(arches[front?1:0]/80-.5));
+    else if(v.wheelFit)knuckle.position.set(side*Math.min(trackHalf,width*v.wheelFit.track/2),r,length*(front?v.wheelFit.front:-v.wheelFit.rear));
+    else knuckle.position.set(side*trackHalf,r,length*(front?.333:-.325));
     knuckle.position.x+=side*(offset?.width??0)/1000;
     knuckle.position.y+=(offset?.height??0)/1000;
     knuckle.position.z+=(offset?.length??0)/1000;
@@ -414,12 +460,12 @@ export function makeCar(v,tune,imported=null) {
       ember.material.opacity=(1-age)**1.4*(.42+.56*strength)*(1-t*.4);
     }
   }
-  return {root,attitude,pose,puff,wheels,eye,colored,width,length,height:roof,sideways,detected:Object.keys(removedWheels).length,dispose(){
+  return {root,attitude,pose,puff,wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){
     ownedMaterials.forEach(material=>material.dispose());
     ownedGeometry.forEach(geometry=>geometry.dispose());
   }};
 }
 
 const loader=new GLTFLoader();
-export const loadCarUrl=url=>loader.loadAsync(url).then(g=>g.scene);
+export const loadCarUrl=url=>loader.loadAsync(url).then(g=>{g.scene.userData.catalogUrl=url;return g.scene;});
 export const loadCarFile=async file=>(await loader.parseAsync(await file.arrayBuffer(),'')).scene;

@@ -12,7 +12,7 @@
 <body>
 <header><div class="brand"><span class="flag"></span><div><strong>WORLD CIRCUIT</strong><small>3D TIME TRIAL</small></div></div><div class="toolbar"><button id="homeBack">ホーム</button><button id="openPaddock" class="accent">ピットメニュー</button><button id="onlineMatch" hidden>オンライン対戦</button><button id="openRanking">ランキング</button><button id="keySettings">操作設定</button><button id="sirenDrive" type="button" hidden>サイレン OFF</button><button id="sound"><span>音声を有効化</span> <kbd>M</kbd></button>
 <label>サーキット<select id="track"></select></label><label>天候<select id="weather"><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
-<button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
+<button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
 <main id="stage">
 <section id="homeScreen" aria-labelledby="homeTitle">
   <div class="homeInner"><div class="flag"></div><h1 id="homeTitle">WORLD<br>CIRCUIT</h1>
@@ -40,7 +40,7 @@
 
 <div id="sonicNotice" role="status" hidden>音を置き去りにしたようだ、、、</div>
 <div class="session"><div id="courseName"></div><span id="trackDetail"></span><aside id="racePositions" hidden><h2 id="positionsTitle">走行順位</h2><ol id="positionRows"></ol></aside></div>
-<div id="raceContext" class="raceContext"></div><div class="timing"><span>LAP <b id="lap">01</b></span><span>TIME <b id="time">0:00.000</b></span><span>BEST <b id="best">–</b></span></div>
+<div id="syncStatus" role="status"></div><div id="raceContext" class="raceContext"></div><div class="timing"><span>LAP <b id="lap">01</b></span><span>TIME <b id="time">0:00.000</b></span><span>BEST <b id="best">–</b></span></div>
 <div class="controls" id="drivingKeys"></div>
 <div class="dashboard"><div id="cameraName">CHASE</div><canvas id="gauges" width="640" height="264" aria-label="速度・回転数・Gメーター"></canvas><div id="gLoads" class="sr-only"></div><div id="km" class="sr-only">000</div><div id="powerHud" class="sr-only"></div><div id="assistHud" aria-label="走行インジケーター">
 <span id="lampMode" class="modeLamp">AT</span>
@@ -48,7 +48,7 @@
 <span id="lampTcs" class="indicator" title="トラクションコントロール">TCS</span>
 <span id="lampEsc" class="indicator" title="横滑り防止">ESC</span>
 <span id="lampLaunch" class="indicator" title="ローンチコントロール">LAUNCH</span>
-<span id="lampLimit" class="indicator" title="速度リミッター">LIMIT</span>
+<span id="lampLimit" class="indicator" title="対戦の速度規定">LIMIT</span>
 <span id="lampRev" class="indicator" title="レブリミッター">REV</span>
 </div><div id="surface"></div><div id="tireTemps"></div>
 <span id="replayPedalsStatus" hidden></span><div id="pedals"><span id="steerReadout">舵角 0.0°</span><label>GAS <meter id="gasInput" min="0" max="1" value="0"></meter><output id="gasPercent">0%</output></label><label>BRK <meter id="brakeInput" min="0" max="1" value="0"></meter><output id="brakePercent">0%</output></label></div>
@@ -70,7 +70,7 @@
 <canvas class="dyno" width="610" height="245" aria-label="エンジン出力とトルク曲線"></canvas></div>
 </aside>
 <div class="garageEditor"><nav class="garageNav" aria-label="ガレージ設定">
-<a href="#garageAppearance">外観</a><a href="#setup-engine">エンジン</a><a href="#setup-gearbox">ミッション</a>
+<a href="#setup-quick">クイック</a><a href="#garageAppearance">車種・外観</a><a href="#setup-engine">エンジン</a><a href="#setup-gearbox">ミッション</a>
 <a href="#setup-chassis">駆動・車体</a><a href="#setup-suspension">足回り</a><a href="#setup-aero">空力</a><a href="#garageImport">GLB</a>
 </nav><div class="tune">
 <div id="garageAppearance"><section class="setupGroup"><h3>車種・外観</h3>
@@ -81,12 +81,12 @@
 <label>マフラー出口<select id="exhaustLayout"><option value="auto">自動</option><option value="center">中央</option><option value="left">左側</option><option value="right">右側</option><option value="split">左右</option></select></label>
 <label id="sirenRow" hidden><input type="checkbox" id="sirenSwitch">サイレンを鳴らす</label><label>アフターファイヤーの色<input id="flameColor" type="color" value="#ff922f"></label>
 <label>車高 <output id="rideOut"></output><input id="ride" type="range" min="-45" max="40" step="1"></label>
-<label>キャンバー <output id="camberOut"></output><input id="camber" type="range" min="-8" max="0" step=".5"></label></section></div><section class="setupGroup"><h3>タイヤ・走行アシスト</h3>
+<label>キャンバー <output id="camberOut"></output><input id="camber" type="range" min="-8" max="0" step=".5"></label></section></div><section id="setup-tires" class="setupGroup"><h3>タイヤ・走行アシスト</h3>
 <label>タイヤ<select id="tires"><option value="street">ストリート</option><option value="sport">スポーツ</option><option value="race">レーシング</option><option value="raceSoft">レーシング・ソフト</option><option value="rain">レイン</option></select></label>
 <label>走行アシスト<select id="assist"><option value="normal">標準</option><option value="sport">弱</option><option value="off">OFF</option></select></label>
 <label class="check"><input type="checkbox" id="abs">ABS</label>
 <label class="check"><input type="checkbox" id="tcs">TCS</label>
-<label class="check"><input id="wing" type="checkbox">追加ウイング</label></section><section class="setupGroup"><h3>アップグレード</h3>
+<label class="check"><input id="wing" type="checkbox">追加ウイング</label></section><section id="setup-upgrade" class="setupGroup"><h3>アップグレード</h3>
 <label>エンジン<select id="engine"><option value="0">標準</option><option value="1">ステージ 1</option><option value="2">ステージ 2</option></select></label>
 <label>軽量化<select id="weight"><option value="0">標準</option><option value="1">ステージ 1</option><option value="2">ステージ 2</option></select></label></section>
 <div class="tuningPane"></div>
@@ -182,11 +182,12 @@
 <form id="playerForm"><label>プレイヤー追加<input id="playerName" maxlength="24" required></label><button>追加</button></form>
 <label>レギュレーション<select id="raceRegulation"></select></label></div>
 <p id="ruleDescription"></p><p id="rankingScope"></p>
-<label id="rankingOnlineLabel" class="check" hidden><input id="rankingOnline" type="checkbox"> オンラインランキング（自己申告）</label>
+<label id="rankingOnlineLabel" class="check" hidden><input id="rankingOnline" type="checkbox"> オンラインランキング（自己ベスト上位30名）</label>
 <div class="rankingTable"><table><thead><tr><th>順位</th><th>名前</th><th>タイム</th><th>車種</th><th>PP</th></tr></thead><tbody id="rankingRows"></tbody></table></div>
 </dialog>
 <dialog id="keyConfig">
 <div class="tuningHeading"><h2>操作キー設定</h2><button class="keysClose">閉じる</button></div>
+<label>後方確認ボタンの位置 <select id="rearPosition"><option value="bar">上部メニュー</option><option value="left">画面左</option><option value="right">画面右</option></select></label>
 <p class="keyStatus" role="status"></p>
 <div id="keyboardBindings" class="keyRows"></div>
 <footer><button class="keysReset">キーボード配置を初期化</button></footer>
