@@ -203,10 +203,13 @@ export function makeCar(v,tune,imported=null) {
     const source=clone(imported);
     const model=new T.Group();
     const oriented=new T.Group();
-    oriented.rotation.y=T.MathUtils.degToRad(tune.yaw);
+    if(v.id==='police-21'){
+      // Align the wheel contact plane and axle midpoints of the supplied mesh.
+      oriented.rotation.set(...[-.56,-4.52,-.28].map(T.MathUtils.degToRad),'ZXY');
+    }else oriented.rotation.y=T.MathUtils.degToRad(tune.yaw);
     oriented.add(source);
     model.add(oriented);
-    const bounds=new T.Box3().setFromObject(oriented,!v.lockedAppearance);
+    const bounds=new T.Box3().setFromObject(oriented,!v.lockedAppearance||v.id==='police-21');
     const size=bounds.getSize(new T.Vector3());
     if(bounds.isEmpty()||size.x<.001||size.z<.001)throw new Error('モデルの幅または奥行きが不足しています。');
     sideways=size.x>size.z*1.1;

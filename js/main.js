@@ -147,7 +147,7 @@ async function start(){
     }
     if(!referenceGhost)referenceGhost=makeGhost(cars[safetyCarIndex]);
     if(!referenceLoading){
-      referenceLoading=loadCatalogAsset(safetyCarIndex).then(asset=>{
+      referenceLoading=loadCarUrl('./models/ghost-vantage.gltf').catch(()=>loadCatalogAsset(safetyCarIndex)).then(asset=>{
         const replacement=makeGhost(cars[safetyCarIndex],asset);
         referenceGhost.release();referenceGhost=replacement;
       }).catch(error=>console.warn('ゴースト車両の代替モデルを使用します。',error));
@@ -967,7 +967,29 @@ async function start(){
     const savedQuality=localStorage.getItem('wc-graphics');
     graphicsMenu.value=Object.hasOwn(graphics,savedQuality)?savedQuality:'balanced';
   }catch{graphicsMenu.value='balanced';}
+  let frameTime=0,frameCount=0,slowWindows=0,fastWindows=0;
+  const fpsLabel=document.createElement('span');
+  function measureFrames(dt){
+    if(dt<=0)return;
+    frameTime+=dt;frameCount++;
+    if(frameTime<1)return;
+    const fps=frameCount/frameTime;
+    frameTime=0;frameCount=0;
+    if(!fpsLabel.isConnected)$('cameraName').append(fpsLabel);
+    fpsLabel.textContent=' · '+Math.round(fps)+' FPS';
+    // Sustained load only. Don't repeatedly resize around a single threshold.
+    if(graphicsMenu.value!=='balanced')return;
+    slowWindows=fps<48?slowWindows+1:0;
+    fastWindows=fps>57?fastWindows+1:0;
+    if(slowWindows<2&&fastWindows<8)return;
+    const ratio=renderer.getPixelRatio();
+    const ceiling=Math.min(devicePixelRatio*graphics.balanced.scale,graphics.balanced.ratio);
+    const next=slowWindows>=2?Math.max(Math.min(.8,ceiling),ratio*.85):Math.min(ceiling,ratio+.08);
+    if(Math.abs(next-ratio)>.01)renderer.setPixelRatio(next);
+    slowWindows=fastWindows=0;
+  }
   function applyGraphics(){
+    frameTime=frameCount=slowWindows=fastWindows=0;
     const preset=graphics[graphicsMenu.value];
     renderer.setPixelRatio(Math.min(devicePixelRatio*preset.scale,preset.ratio));
     renderer.shadowMap.enabled=preset.shadow>0;
@@ -1214,6 +1236,7 @@ async function start(){
       renderer.render(garageScene,garageCam);
       renderer.setScissorTest(false);
     }else{
+      measureFrames(dt);
       const digitalSteer=Number(digital('left'))-Number(digital('right'));
       const input=inputMode==='gamepad'?pad.input:{
         throttle,brake:inputMode==='keyboard'?keyboardBrake:Number(digital('brake')),steer:digitalSteer||(inputMode==='mobile'?touch.steer():0),

@@ -23,7 +23,7 @@ export function brakeAtAxle(demand,limit,slip,speed,absOn,rear=false,turn=0){
   const locked=!absOn&&speed>2&&demand>lockThreshold;
   // Leave more of the tyre's grip available for steering while braking.
   // Release front pressure as soon as steering is requested, before slip builds.
-  const reserve=rear ? .50*Math.max(turn,cornering) : Math.max(.37*cornering,.47*turn);
+  const reserve=rear ? .50*Math.max(turn,cornering) : Math.max(.42*cornering,.53*turn);
   const absThreshold=limit*((rear?.94:.97)-reserve);
   return {force:absOn?Math.min(demand,absThreshold):locked?Math.min(demand,limit)*.77:demand,
     locked,active:absOn&&speed>2&&demand>absThreshold};
@@ -182,8 +182,15 @@ export class DrivingState {
     const correction=clamp((yawTarget-this.yawRate)*2.8,-2.1,2.1)*stability
       +clamp((yawTarget-this.yawRate)*spinGuard*2.3,-7,7);
     const brakeYawTarget=yawTarget*(1-.16*brake)+clamp(v/Math.max(speed,3),-.3,.3)*2;
-    const brakeCorrection=this.frontLocked?0:clamp((brakeYawTarget-this.yawRate)*5,-3.2,3.2)*brakeTurn
+    let brakeCorrection=this.frontLocked?0:clamp((brakeYawTarget-this.yawRate)*5,-3.2,3.2)*brakeTurn
       +clamp(2*v/Math.max(speed,3)+yawTarget*.72*clamp((.19-sideSlip)*10,0,1)-this.yawRate,-1.2,1.2)*brakeSlip*help*4;
+    // During trail braking only damp excess yaw in the commanded direction.
+    // Blend back to full recovery if the rear actually starts to break away.
+    if(brakeCorrection*yawTarget<0){
+      const excess=Math.sign(yawTarget)*this.yawRate-.78*Math.abs(yawTarget);
+      const recovery=clamp((sideSlip-.135)/.095,0,1);
+      brakeCorrection*=Math.max(recovery,clamp(excess/.22,0,1));
+    }
     const inertialYaw=this.yawRate+(moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/(mass*(length*.49)**2)-this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction+brakeCorrection)*dt;
     const parkingYaw=this.u*Math.tan(delta)/length;
     this.yawRate=clamp(approach(inertialYaw,parkingYaw,(1-lowSpeed)*13,dt),-2.9,2.9);
