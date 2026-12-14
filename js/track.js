@@ -57,8 +57,39 @@ export function rng(seed) {
     return seed/4294967296;
   };
 }
+// Bake branch silhouettes and leaf clusters once, then share two crossed
+// cutouts per crown. The same alpha test shapes their shadows.
+function canopy(pine){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=512;
+  const ctx=canvas.getContext('2d'),rand=rng(pine?342:752);
+  for(let i=0;i<165;i++){
+    const t=rand(),y=42+t*392;
+    const span=pine?185*t+6:179*Math.sqrt(1-(2*t-1)**2);
+    const x=256+(2*rand()-1)*span;
+    ctx.strokeStyle='#555043';ctx.lineWidth=2+rand()*4;
+    ctx.beginPath();ctx.moveTo(256,Math.min(510,y+90));ctx.lineTo(x,y);ctx.stroke();
+    const lum=32+(1-t)*35+rand()*23;
+    for(let j=0;j<108;j++){
+      const a=rand()*6.283,r=Math.sqrt(rand())*(pine?34:55);
+      ctx.fillStyle='hsl(83,18%,'+(lum+rand()*15)+'%)';
+      ctx.fillRect(x+r*Math.cos(a),y+r*Math.sin(a)*.72,3+rand()*10,3+rand()*7);
+    }
+  }
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  return map;
+}
+function crossedCrown(){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute([-1,-.5,0,1,-.5,0,1,.5,0,-1,.5,0,0,-.5,-1,0,-.5,1,0,.5,1,0,.5,-1],3));
+  g.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1],2));
+  g.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+  g.computeVertexNormals();
+  return g;
+}
 function surfaceTexture(type) {
-  const side=256,canvas=Object.assign(document.createElement('canvas'),{width:side,height:side});
+  const side=type==='road'?1024:256,canvas=Object.assign(document.createElement('canvas'),{width:side,height:side});
   const context=canvas.getContext('2d'), image=context.createImageData(side,side), random=rng(11);
   for(let y=0;y<side;y++)for(let x=0;x<side;x++){
     const index=(y*side+x)*4, noise=(random()-.5)*38+4*Math.sin(x*.155)*Math.cos(y*.073);
@@ -75,7 +106,7 @@ function surfaceTexture(type) {
 }
 export function trackMaterials() {
   const asphalt=surfaceTexture('road'),grass=surfaceTexture('grass');
-  const road=new T.MeshStandardMaterial({color:0x686c72,map:asphalt,bumpMap:asphalt,bumpScale:.009,roughness:.91,metalness:.06});
+  const road=new T.MeshStandardMaterial({color:0x858685,map:asphalt,bumpMap:asphalt,bumpScale:.006,roughness:.79,metalness:.06});
   const wetness={value:0};
   road.onBeforeCompile=shader=>{
     shader.uniforms.wetness=wetness;
@@ -418,22 +449,25 @@ export function makeTrackScene(track,materials) {
   }
   const cube=()=>new T.BoxGeometry(1,1,1);
   const log=material(0x665142);
-  const leaves=material(0xffffff,{roughness:1});
-  const cone=()=>new T.ConeGeometry(1,1,7);
-  const bough=()=>new T.IcosahedronGeometry(1,1);
+  const foliage=[false,true].map(pine=>{
+    const map=canopy(pine);localMaps.push(map);
+    return material(0xffffff,{map,roughness:1,side:T.DoubleSide,alphaTest:.36});
+  });
+  const woodland=!config.school&&!config.highSpeed&&!config.straight;
   for(let i=0;i<n;i+=3){
     for(const side of [-1,1]){
       const feet=edge(i,side*(h+4.93),.55);
       if(!config.school)instance('posts',cube,steel,feet,[.14,1.2,.14],points[i].heading);
-      const p=edge(i,side*(h+18+random()*95));
+      const p=edge(i,side*(h+(woodland?9+random()**2*65:18+random()*95)));
       if(i>n-55||i<46||random()<(config.highSpeed?.68:.15))continue;
-      if(nearby(p.x,p.z).some(j=>Math.hypot(points[j].x-p.x,points[j].z-p.z)<h+12))continue;
+      if(nearby(p.x,p.z).some(j=>Math.hypot(points[j].x-p.x,points[j].z-p.z)<h+(woodland?9:12)))continue;
       p.y=ground(p.x,p.z);
-      const tall=4+random()*10,r=tall*(.22+random()*.13),angle=random()*6.28;
-      instance('logs',cube,log,p.clone().add(new T.Vector3(0,tall*.24,0)),[r*.19,tall*.48,r*.19],angle);
-      const color=new T.Color().setHSL(.22+random()*.11,.29+random()*.19,.18+random()*.13);
+      const tall=(woodland?8:4)+random()*10,r=tall*(.22+random()*.13),angle=random()*6.28;
+      const tile=Math.floor(p.x/220)+','+Math.floor(p.z/220);
+      instance('logs'+tile,cube,log,p.clone().add(new T.Vector3(0,tall*.24,0)),[r*.19,tall*.48,r*.19],angle);
+      const color=new T.Color().setHSL(.22+random()*.11,.29+random()*.19,.30+random()*.18);
       const evergreen=random()<.57;
-      instance(evergreen?'conifers':'crowns',evergreen?cone:bough,leaves,p.clone().add(new T.Vector3(0,tall*.64,0)),[r,tall*(evergreen?.94:.47),r],angle,color);
+      instance((evergreen?'pine':'oak')+tile,crossedCrown,foliage[+evergreen],p.clone().add(new T.Vector3(0,tall*.64,0)),[r*1.35,tall*(evergreen?.98:.79),r*1.35],angle,color);
     }
   }
 
@@ -652,6 +686,7 @@ export function makeTrackScene(track,materials) {
       batch.setMatrixAt(i,transform.matrix);
       if(color)batch.setColorAt(i,color);
     });
+    batch.castShadow=foliage.includes(mat)||mat===log;
     batch.receiveShadow=true;
     group.add(batch);
   }

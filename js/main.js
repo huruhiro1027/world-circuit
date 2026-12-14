@@ -53,12 +53,12 @@ async function start(){
   const sun=new T.DirectionalLight(0xffefd6,3.2);
   sun.castShadow=true;
   sun.shadow.autoUpdate=false;
-  const shadowPosition=new T.Vector3(Infinity,Infinity,Infinity);
-  let lastShadow=-Infinity,shadowYaw=Infinity;
+  const lightRight=new T.Vector3().crossVectors(sun.up,sunDirection).normalize();
+  const lightUp=new T.Vector3().crossVectors(sunDirection,lightRight);
   sun.shadow.mapSize.set(1024,1024);
   Object.assign(sun.shadow.camera,{left:-34,right:34,top:34,bottom:-34,near:2,far:175});
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.bias=-.00027;sun.shadow.normalBias=.16;
+  sun.shadow.bias=-.00027;sun.shadow.normalBias=.046;
   world.add(hemi,sun,sun.target);
   const effects=new TrackEffects(world);
   prepareGarage(garageScene,renderer);
@@ -528,7 +528,7 @@ async function start(){
     const next=createTrack(courses[index]);
     const build=makeTrackScene(next,materials);
     if(trackScene){world.remove(trackScene.group);trackScene.dispose();}
-    track=next;trackScene=build;lastShadow=-Infinity;
+    track=next;trackScene=build;sun.shadow.needsUpdate=true;
     world.add(trackScene.group);
     drive=new DrivingState(track);lapContext=null;raceStatus();
     effects.reset();
@@ -541,13 +541,13 @@ async function start(){
   }
   function changeWeather(name,keepRace=false){
     if(name!==weather&&drive){if(!keepRace&&online.active)online.stop('天候変更で対戦を終了しました。');restart();}
-    if(name!==weather)lastShadow=-Infinity;
+    if(name!==weather)sun.shadow.needsUpdate=true;
     weather=name;wet=name==='rain'?1:name==='damp'?.48:name==='cloud'?.04:0;raceStatus();
     const c=conditions[name];
     sun.intensity=c.sun;hemi.intensity=c.ambient;
     world.background=environment[name].background.texture;
     world.environment=environment[name].reflection.texture;
-    world.environmentIntensity=wet?.83:.61;
+    world.environmentIntensity=wet?.83:.79;
     world.fog=new T.FogExp2(c.fog,c.density);
     $('surface').textContent=c.label;refreshGhost();
   }
@@ -572,7 +572,7 @@ async function start(){
     const preview=makeCar(data,tune,source);
     if(roadCar){world.remove(roadCar.root);roadCar.dispose();}
     if(displayCar){garageScene.remove(displayCar.root);displayCar.dispose();}
-    roadCar=next;displayCar=preview;lastShadow=-Infinity;
+    roadCar=next;displayCar=preview;sun.shadow.needsUpdate=true;
     world.add(roadCar.root);garageScene.add(displayCar.root);
     const stat=[['PP',performancePoints(ppProfile(carSpec,tune))],['車両ID',carSpec.id],['出力',carSpec.hp+' PS'],['トルク',carSpec.torque+' Nm'],['車重',carSpec.kg+' kg'],['エンジン重量',carSpec.engineMass+' kg'],['排気量',carSpec.displacement.toFixed(2)+' L'],
       ['駆動',carSpec.drive],['速度制限',carSpec.speedLimiter?carSpec.top+' km/h':'なし'],['重量出力比',(carSpec.kg/carSpec.hp).toFixed(2)+' kg/PS']];
@@ -823,16 +823,16 @@ async function start(){
     roadRotation.set(-slope,heading,Math.atan(bank),'YXZ');
     roadCar.root.position.set(x,y,z);
     roadCar.root.rotation.copy(roadRotation);
-    roadCar.attitude.rotation.set(dive,0,roll);
+    roadCar.pose(dive,roll);
     roadCar.puff((performance.now()-fireAt)/(55+105*fireStrength),fireStrength);
     for(const w of roadCar.wheels){
       w.knuckle.rotation.y=(w.front?drive.steer:0)-w.side*T.MathUtils.degToRad(w.front?carSpec.toeFront:carSpec.toeRear);
-      w.hub.rotation.x+=u/w.r*dt;
+      if(!(w.front?drive.frontLocked:drive.rearLocked))w.hub.rotation.x+=u/w.r*dt;
     }
     roadCar.root.updateMatrixWorld(true);
     if(cameraMode===2){
       eye.set(...roadCar.eye);
-      eye.y+=tune.ride/1000;
+      eye.y+=tune.ride/1000-roadCar.attitude.position.y;
       eye.z-=.32;
       roadCar.attitude.localToWorld(eye);
       target.set(0,roadCar.eye[1]-.92,34).applyQuaternion(roadCar.root.quaternion).add(roadCar.root.position);
@@ -851,14 +851,14 @@ async function start(){
     else camera.position.lerp(eye,1-Math.exp(-11*dt));
     camera.lookAt(target);
     cameraReady=true;
-    const now=performance.now();
-    const moved=shadowPosition.distanceToSquared(roadCar.root.position)>1.4**2;
-    const turned=Math.abs(Math.atan2(Math.sin(heading-shadowYaw),Math.cos(heading-shadowYaw)))>.04;
-    if(sun.castShadow&&renderer.shadowMap.enabled&&
-      (lastShadow===-Infinity||now-lastShadow>=42&&(moved||turned||now-lastShadow>=140))){
-      lastShadow=now;shadowPosition.copy(roadCar.root.position);shadowYaw=heading;
-      sun.target.position.copy(shadowPosition);
-      sun.position.copy(shadowPosition).addScaledVector(sunDirection,85);
+    if(renderer.shadowMap.enabled){
+      // Snap the light in its image plane to prevent crawling shadow edges.
+      const center=sun.target.position.copy(roadCar.root.position);
+      const texel=68/sun.shadow.mapSize.x;
+      const x=center.dot(lightRight),y=center.dot(lightUp);
+      center.addScaledVector(lightRight,Math.round(x/texel)*texel-x);
+      center.addScaledVector(lightUp,Math.round(y/texel)*texel-y);
+      sun.position.copy(center).addScaledVector(sunDirection,85);
       sun.shadow.needsUpdate=true;
     }
   }
@@ -938,7 +938,7 @@ async function start(){
       sun.shadow.map?.dispose();sun.shadow.map=null;
       sun.shadow.mapSize.setScalar(preset.shadow);
     }
-    lastShadow=-Infinity;
+    sun.shadow.needsUpdate=true;
     const anisotropy=Math.min(preset.anisotropy,renderer.capabilities.getMaxAnisotropy());
     for(const texture of [materials.grass,materials.asphalt]){texture.anisotropy=anisotropy;texture.needsUpdate=true;}
     viewport=fit();
@@ -1282,6 +1282,7 @@ async function start(){
       effects.frame(camera,dt,wet>=.4,renderer.getPixelRatio());
       renderer.setViewport(0,0,viewport.width,viewport.height);
       renderer.render(world,camera);
+      drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral);
       if(now>=nextHud){
         nextHud=now+1000/30;
         const markers=[];
@@ -1293,7 +1294,6 @@ async function start(){
         $('time').textContent=timeText(drive.elapsed);
         $('best').textContent=Number.isFinite(drive.best)?timeText(drive.best):'–';
         $('surface').textContent=(drive.off?'OFF TRACK · ':'')+conditions[weather].label;
-        drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral);
         $('powerHud').textContent=(gearText())+'速  /  '+(Math.round(drive.rpm/50)*50)+' RPM';
         $('lampMode').textContent=carSpec.engineSetup.gearbox==='cvt'?'CVT':carSpec.transmission;
         $('lampAbs').classList.toggle('active',drive.abs);

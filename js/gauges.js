@@ -1,12 +1,16 @@
 import {rpmRange} from './powertrain.js';
 
 export function makeGauges(canvas){
-  const ctx=canvas.getContext('2d');
+  const live=canvas.getContext('2d');
+  const face=document.createElement('canvas');
+  face.width=canvas.width;face.height=canvas.height;
+  let ctx=live,previous='';
+
   const start=Math.PI*.79,end=Math.PI*2.21;
   function arc(x,y,r,a,b,color,width){
     ctx.beginPath();ctx.arc(x,y,r,a,b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
   }
-  function gauge(x,value,max,step,title,valueText,red=Infinity){
+  function dial(x,max,step,title,red=Infinity){
     const y=73,r=47,angle=v=>start+(end-start)*v/max;
     arc(x,y,r,start,end,'#526370',3);
     if(red<max)arc(x,y,r,angle(red),end,'#f35159',5);
@@ -18,6 +22,9 @@ export function makeGauges(canvas){
       ctx.font='9px monospace';ctx.fillStyle=ctx.strokeStyle;
       ctx.fillText(title==='RPM'?n/1000:n,x+c*32,y+s*32);
     }
+  }
+  function needleAndValue(x,value,max,title,valueText,red=Infinity){
+    const y=73,angle=v=>start+(end-start)*v/max;
     const needle=angle(Math.min(max,Math.max(0,value)));
     ctx.beginPath();ctx.moveTo(x+Math.cos(needle)*14,y+Math.sin(needle)*14);
     ctx.lineTo(x+Math.cos(needle)*44,y+Math.sin(needle)*44);
@@ -47,8 +54,21 @@ export function makeGauges(canvas){
     ctx.setTransform(2,0,0,2,0,0);
     ctx.clearRect(0,0,320,132);
     const speedMax=Math.ceil(Math.max(car.top,car.speedLimiter===false?speed+12:0)/20)*20;
-    gauge(57,speed,speedMax,speedMax>=220?40:20,'KM/H',Math.round(speed));
-    gauge(263,rpm,Math.ceil(limit/1000)*1000,limit>11000?2000:1000,'RPM',Math.round(rpm),redline);
+    const rpmMax=Math.ceil(limit/1000)*1000;
+    const key=[speedMax,rpmMax,redline].join('/');
+    if(previous!==key){
+      ctx=face.getContext('2d');
+      ctx.setTransform(2,0,0,2,0,0);
+      ctx.clearRect(0,0,320,132);
+      dial(57,speedMax,speedMax>=220?40:20,'KM/H');
+      dial(263,rpmMax,limit>11000?2000:1000,'RPM',redline);
+      previous=key;
+      ctx=live;
+    }
+    ctx.drawImage(face,0,0,320,132);
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    needleAndValue(57,speed,speedMax,'KM/H',Math.round(speed));
+    needleAndValue(263,rpm,rpmMax,'RPM',Math.round(rpm),redline);
     ctx.font='bold 17px monospace';ctx.fillStyle='#deff8d';ctx.fillText(gear,160,15);
     if(longitudinal!=null)gMeter(longitudinal,lateral);
   };

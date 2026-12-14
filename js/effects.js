@@ -2,12 +2,12 @@ import * as T from 'three';
 import {rng} from './track.js';
 
 export const conditions={
-  sun:{label:'DRY',sky:0,sun:3.2,ambient:1.55,fog:0xa1b6c5,density:.00105},
+  sun:{label:'DRY',sky:0,sun:3.8,ambient:1.22,fog:0xc1c9c9,density:.00148},
   cloud:{label:'DRY / OVERCAST',sky:1,sun:1.35,ambient:1.62,fog:0xa1abb6,density:.00185},
   damp:{label:'DAMP',sky:1,sun:1.06,ambient:1.43,fog:0x94a5b3,density:.0026},
   rain:{label:'WET',sky:2,sun:.83,ambient:1.38,fog:0x8798a9,density:.0037},
 };
-export const sunDirection=new T.Vector3(-.42,.67,.61).normalize();
+export const sunDirection=new T.Vector3(-.48,.52,.71).normalize();
 function makeSky() {
   const uniforms={weather:{value:0},sun:{value:sunDirection}};
   const material=new T.ShaderMaterial({
@@ -31,7 +31,7 @@ function makeSky() {
       void main(){
         vec3 d=normalize(vDirection);
         float up=max(0.,d.y),s=max(0.,dot(d,sun));
-        vec3 horizon=vec3(.53,.70,.93),zenith=vec3(.035,.22,.64);
+        vec3 horizon=vec3(.85,.84,.79),zenith=vec3(.035,.22,.64);
         if(weather==1){horizon=vec3(.59,.65,.73);zenith=vec3(.37,.44,.55);}
         if(weather==2){horizon=vec3(.40,.49,.61);zenith=vec3(.16,.21,.30);}
         vec3 color=mix(horizon,zenith,smoothstep(0.,.89,up));
@@ -134,7 +134,7 @@ export class TrackEffects {
   }
   reset(){
     this.mark=0;this.markCount=0;this.markClock=0;this.puffIndex=0;this.puffClock=0;
-    this.prev=[null,null];
+    this.prev=[null,null,null,null];
     this.marks.geometry.setDrawRange(0,0);
     this.puffs.forEach(p=>{p.life=0;});
   }
@@ -170,17 +170,19 @@ export class TrackEffects {
   step(dt,drive,car,wet){
     this.markClock+=dt;
     this.puffClock+=dt;
-    const speed=Math.hypot(drive.u,drive.v),smoke=drive.rearSlip>.156&&speed>7&&!drive.off;
-    const addMark=this.markClock>.032;
-    const addPuff=this.puffClock>(wet?.022:.045);
+    const speed=Math.hypot(drive.u,drive.v);
+    const addMark=this.markClock>=.025,addPuff=this.puffClock>=(wet?.022:.045);
     if(addMark)this.markClock=0;
     if(addPuff)this.puffClock=0;
-    if(!smoke||wet)this.prev=[null,null];
     const x=Math.sin(drive.heading),z=Math.cos(drive.heading);
-    if((addMark&&smoke&&!wet)||(addPuff&&(smoke||wet&&speed>4))){
-      for(let i=0;i<2;i++){
-        const wheel=car?.wheels.filter(w=>!w.front)[i];
-        const side=wheel?.knuckle.position.x??(i?-.75:.75), rear=wheel?.knuckle.position.z??-1.35;
+    for(let i=0;i<4;i++){
+        const front=i<2;
+        const smoke=!wet&&!drive.off&&speed>4&&(front?drive.frontLocked:drive.rearLocked||drive.rearSlip>.156);
+        if(!smoke)this.prev[i]=null;
+        if(!(smoke&&(addMark||addPuff)||wet&&!front&&speed>4&&addPuff))continue;
+        const wheel=car?.wheels.find(w=>w.front===front&&w.side===(i%2?-1:1));
+        const side=wheel?.knuckle.position.x??(i%2?-1:1)*(car?.width??1.8)*.42;
+        const rear=wheel?.knuckle.position.z??(front?1:-1)*(car?.length??4)*.33;
         const px=drive.x+z*side+x*rear,pz=drive.z-x*side+z*rear;
         const sample=drive.track.project(px,pz,drive.contact.i,5);
         if(sample.d>drive.track.h+.4){this.prev[i]=null;continue;}
@@ -190,7 +192,6 @@ export class TrackEffects {
           this.prev[i]=p;
         }
         if(addPuff&&(smoke||wet&&speed>4))this.emit(p,wet,drive,speed);
-      }
     }
     const attr=this.puffMesh.geometry.attributes;
     for(let i=0;i<this.puffs.length;i++){

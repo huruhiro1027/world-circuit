@@ -49,7 +49,7 @@ export function specs(v, tune) {
     damperFront:(custom.damperFront??100)/100,damperRear:(custom.damperRear??100)/100,
     toeFront:custom.toeFront??0,toeRear:custom.toeRear??0,
     top:custom.top??Math.round(v.top*Math.cbrt(boost)),speedLimiter:custom.speedLimitMode!=='off',drive,layout,frontWeight,baseFrontWeight:rawCenter,
-    frontSplit:percent('frontSplit')??v.frontSplit,brakeBalance:percent('brakeBalance'),brakeForce:percent('brakeForce'),
+    frontSplit:percent('frontSplit')??v.frontSplit,brakeBalance:percent('brakeBalance')??T.MathUtils.clamp(frontWeight+.14,.56,.76),brakeForce:percent('brakeForce'),
     tireGrip:v.secret?(percent('yarisGrip')??v.tireGrip):(percent('tireGrip')??v.tireGrip),spinGuard:v.secret?(percent('yarisGuard')??v.spinGuard):0,yawResponse:percent('yawResponse')??v.yawResponse,aeroFront:percent('aeroFront'),
     cd:custom.cd??v.cd,downforce:v.secret?(custom.yarisAero??v.downforce):custom.downforce??v.downforce,cylinders:custom.cylinders??stockEngine(v),
     transmission:custom.gearbox==='cvt'?'AT':custom.transmission??v.transmission??'AT',engineSetup:custom};
@@ -306,7 +306,7 @@ export function makeCar(v,tune,imported=null) {
     const r=T.MathUtils.clamp(baseRadius+(offset?.radius??0)/1000,.12,.70);
     if(r<.03)continue;
     const knuckle=new T.Group(),tilt=new T.Group(),hub=wheelStyle(tune.wheels,r,placement?Math.sign(placement.center.x)||side:side);
-    attitude.add(knuckle);
+    root.add(knuckle);
     if(placement)knuckle.position.copy(placement.center);
     else if(v.wheelFit)knuckle.position.set(side*width*v.wheelFit.track/2,r,length*(front?v.wheelFit.front:-v.wheelFit.rear));
     else knuckle.position.set(side*(width*.50-r*.13),r,length*(front?.333:-.325));
@@ -319,6 +319,42 @@ export function makeCar(v,tune,imported=null) {
     wheels.push({knuckle,hub,r,front,side:Math.sign(knuckle.position.x)});
   }
   for(const w of wheels)w.knuckle.rotation.y=-w.side*T.MathUtils.degToRad(tune.performance?.[w.front?'toeFront':'toeRear']??0);
+  // Rotate sprung parts around axle height without rotating the wheel carriers.
+  const pivot=wheels.length?wheels.reduce((sum,w)=>sum+w.r,0)/wheels.length:.29;
+  attitude.position.y=pivot;
+  body.position.y-=pivot;
+  const anchors=[];
+  if(imported&&!wheels.length&&v.integratedWheels){
+    // Single-piece meshes have no separate wheel nodes. Counter-rotate their
+    // lowest vertices with two local-space morph targets, fading into the body.
+    root.updateMatrixWorld(true);
+    body.traverse(o=>{
+      if(!o.isMesh||o.isSkinnedMesh||o.morphTargetInfluences?.length)return;
+      const geo=o.geometry=o.geometry.clone();
+      ownedGeometry.add(geo);
+      const pos=geo.attributes.position,inv=o.matrixWorld.clone().invert();
+      const point=new T.Vector3(),offset=new T.Vector3();
+      geo.morphTargetsRelative=true;
+      geo.morphAttributes.position=[0,1].map(axis=>{
+        const attr=new T.BufferAttribute(new Float32Array(pos.count*3),3);
+        for(let i=0;i<pos.count;i++){
+          point.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+          const weight=1-T.MathUtils.smoothstep(point.y,pivot,2.25*pivot);
+          if(!weight)continue;
+          if(axis)offset.set(point.y-pivot,-point.x,0);
+          else offset.set(0,point.z,pivot-point.y);
+          offset.multiplyScalar(weight).add(point).applyMatrix4(inv);
+          attr.setXYZ(i,offset.x-pos.getX(i),offset.y-pos.getY(i),offset.z-pos.getZ(i));
+        }
+        return attr;
+      });
+      o.updateMorphTargets();anchors.push(o);
+    });
+  }
+  function pose(dive,roll){
+    attitude.rotation.set(dive,0,roll);
+    for(const o of anchors){o.morphTargetInfluences[0]=dive;o.morphTargetInfluences[1]=roll;}
+  }
   const eye=v.camera ?? [0,Math.max(.92,roof*.84),length*.24];
   const exhaust=new T.Group(),flames=[];
   exhaust.visible=false;
@@ -375,7 +411,7 @@ export function makeCar(v,tune,imported=null) {
       ember.material.opacity=(1-age)**1.4*(.42+.56*strength)*(1-t*.4);
     }
   }
-  return {root,attitude,puff,wheels,eye,colored,width,length,height:roof,sideways,detected:Object.keys(removedWheels).length,dispose(){
+  return {root,attitude,pose,puff,wheels,eye,colored,width,length,height:roof,sideways,detected:Object.keys(removedWheels).length,dispose(){
     ownedMaterials.forEach(material=>material.dispose());
     ownedGeometry.forEach(geometry=>geometry.dispose());
   }};

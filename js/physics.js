@@ -13,12 +13,16 @@ const friction={
 };
 const assists={off:0,sport:.45,normal:1};
 
-export function brakeAtAxle(demand,limit,slip,speed,absOn){
+// Backward Euler for the sprung body. Angles in radians, frequency in rad/s.
+function suspensionRate(angle,rate,target,omega,damping,dt){
+  return (rate+dt*omega*omega*(target-angle))/(1+dt*omega*(2*damping+dt*omega));
+}
+export function brakeAtAxle(demand,limit,slip,speed,absOn,rear=false,turn=0){
   const cornering=clamp(Math.abs(slip)*4,0,1);
   const lockThreshold=limit*(.94-.28*cornering);
   const locked=!absOn&&speed>2&&demand>lockThreshold;
   // Leave more of the tyre's grip available for steering while braking.
-  const absThreshold=limit*(.90-.39*cornering);
+  const absThreshold=limit*(rear ? .94-.50*Math.max(turn,cornering) : .97-.31*cornering);
   return {force:absOn?Math.min(demand,absThreshold):locked?Math.min(demand,limit)*.77:demand,
     locked,active:absOn&&speed>2&&demand>absThreshold};
 }
@@ -39,7 +43,7 @@ export class DrivingState {
       this.heading=start.heading;
     }
     this.contact=track.project(this.x,this.z,i);
-    this.roll=0;this.dive=0;this.endOfStraight=false;this.off=false;this.slip=0;this.rearSlip=0;
+    this.rollRate=0;this.diveRate=0;this.roll=0;this.dive=0;this.endOfStraight=false;this.off=false;this.slip=0;this.rearSlip=0;
     this.gear=1;this.reverse=false;this.frontTemp=null;this.rearTemp=null;this.rpm=0;this.revCut=false;this.speedLimitActive=false;this.shiftTime=0;this.tcs=false;this.abs=false;this.esc=false;this.launch=false;this.launchBlend=0;this.frontLocked=false;this.rearLocked=false;
     this.lap=1;this.elapsed=0;this.best=Infinity;this.progress=0;this.timing=false;this.lapInvalid=false;this.trackLimitTime=0;
   }
@@ -75,9 +79,16 @@ export class DrivingState {
     const heatTarget={street:63,sport:77,race:91,raceSoft:94,rain:57}[setup.tires]??77;
     const thermal=temp=>1.055-.16*clamp((heatTarget-temp)/66,0,1)-.22*clamp((temp-heatTarget-7)/43,0,1);
     const springFront=car.springFront??1,springRear=car.springRear??1;
-    const springBias=springFront/(springFront+springRear);
+    const df=car.damperFront??1,dr=car.damperRear??1;
+    const pitchDamper=df*frontShare+dr*(1-frontShare);
+    const transient=clamp(Math.abs(this.rollRate)*6,0,1);
+    const springBias=clamp(springFront/(springFront+springRear)+transient*(df-dr)*.28,.1,.9);
+    const short=clamp((2.75-length)/.65,0,1);
     const lateralLoad=clamp(Math.abs(this.yawRate*u)*cg/(g*car.width),0,.27);
-    const staticFront=mass*g*clamp(frontShare-this.acceleration*cg/(length*g),.29,.77);
+    // Preserve rear contact in the simplified two-axle model on short cars.
+    const transfer=-this.acceleration*cg/(length*g);
+    const staticFront=mass*g*clamp(frontShare+transfer*(transfer>0?1-.35*short:1),.27,
+      Math.max(frontShare,.77-.07*short));
     const aeroFront=car.aeroFront??(setup.wing?.27:.45);
     const frontLoad=staticFront+aeroLoad*aeroFront;
     const rearLoad=mass*g-staticFront+aeroLoad*(1-aeroFront);
@@ -91,7 +102,7 @@ export class DrivingState {
     const launching=this.launch&&!staging;
     const power=driveForce(this,dt,car,throttle,staging,this.launch?(.59-.11*Number(wet)):0);
     const stop=brake>0;
-    const pedal=stop?brake*mass*g*.89*(car.brakeForce??1):0;
+    const pedal=stop?brake*mass*g*1.45*(car.brakeForce??1):0;
     const direction=Math.sign(u||1);
     const reverse=this.reverse&&!brake?-throttle*mass*2.8*clamp((8+u)/2,0,1):0;
     const split=isFront?1:isAll?(car.frontSplit??.41):0;
@@ -112,28 +123,37 @@ export class DrivingState {
     // Short cars react sharply to rear-axle grip loss under trail braking.
     const brakeTurn=help*clamp((2.65-length)/.65,0,1)*clamp((speed-3)/7,0,1)*
       brake*clamp(Math.max(Math.abs(steer),Math.abs(frontSlip)*3,sideSlip*4),0,1);
-    const brakeBalance=clamp((car.brakeBalance??.64)+.10*brakeTurn,.48,.86);
+    // Follow available grip under load transfer, preserving driver bias trim.
+    const base=clamp(frontShare+.14,.56,.76);
+    const turn=clamp(Math.max(Math.abs(delta)*5,sideSlip*6,Math.abs(rearSlip)*7),0,1);
+    const share=frontLimit/Math.max(1,frontLimit+rearLimit);
+    const brakeBalance=clamp(.25*base+.75*share+((car.brakeBalance??base)-base)*.65+.035*brakeTurn,.38,.86);
     const absOn=setup.abs!==false;
     const frontBraking=brakeAtAxle(pedal*brakeBalance,frontLimit,frontSlip,speed,absOn);
-    const rearBraking=brakeAtAxle(pedal*(1-brakeBalance),rearLimit,rearSlip,speed,absOn);
+    const rearBraking=brakeAtAxle(pedal*(1-brakeBalance),rearLimit,rearSlip,speed,absOn,true,turn);
     this.abs=frontBraking.active||rearBraking.active;
     this.frontLocked=frontBraking.locked;this.rearLocked=rearBraking.locked;
     const frontBrake=frontBraking.force,rearBrake=rearBraking.force;
-    const frontLong=clamp(frontPower+reverse*split-frontBrake*direction,-frontLimit,frontLimit);
-    const rearLong=clamp(rearPower+reverse*(1-split)-rearBrake*direction-(handbrake&&u>1?mass*4.9:0),-rearLimit,rearLimit);
+    // Locked tyres slide against the contact velocity, even when travelling sideways.
+    const frontSlide=Math.atan2(v+a*this.yawRate,Math.max(.01,Math.abs(u)))-delta*Math.sign(u||1);
+    const rearSlide=Math.atan2(v-b*this.yawRate,Math.max(.01,Math.abs(u)));
+    const frontLong=clamp(frontPower+reverse*split-frontBrake*direction*(this.frontLocked?Math.cos(frontSlide):1),-frontLimit,frontLimit);
+    const rearLong=clamp(rearPower+reverse*(1-split)-rearBrake*direction*(this.rearLocked?Math.cos(rearSlide):1)-(handbrake&&u>1?mass*4.9:0),-rearLimit,rearLimit);
     const frontRoom=(this.frontLocked?.13:1)*Math.sqrt(Math.max(0,frontLimit**2-frontLong**2));
     const rearRoom=(this.rearLocked?.13:1)*Math.sqrt(Math.max(0,rearLimit**2-rearLong**2));
     const frontPeak=1-(isFront?.21:.13)*clamp((Math.abs(frontSlip)-.14)/.58,0,1);
     const rearPeak=1-(isFront||car.rearGrip?.12:isAll?.16:.23)*clamp((Math.abs(rearSlip)-.15)/.48,0,1);
-    const fyf=-frontRoom*Math.tanh(frontSlip*8.5)*frontPeak;
-    const fyr=-rearRoom*Math.tanh(rearSlip*8)*rearPeak;
+    const brakeSlip=handbrake?0:brake*clamp((sideSlip-.018)*11,0,1);
+    const fyf=this.frontLocked ? -frontBrake*Math.sin(frontSlide)
+      : -frontRoom*Math.tanh(frontSlip*8.5)*frontPeak*(1-brakeSlip*(.18+.19*short));
+    const fyr=this.rearLocked ? -rearBrake*Math.sin(rearSlide) : -rearRoom*Math.tanh(rearSlip*8)*rearPeak;
     const bankGravity=g*old.bank*Math.cos(this.heading-track.points[old.i].heading);
     const grade=g*Math.sin(old.pitch)*Math.cos(this.heading-track.points[old.i].heading);
     const rolling=mass*g*(.014+.012*shoulder+.019*gravel);
     const drag=rolling*Math.tanh(u*.44)+dragForce*u/Math.max(1,speed);
     const forward=(frontLong*cos-fyf*sin+rearLong-drag)/mass-grade;
     const stability=help*clamp((speed-4)/8,0,1)*clamp((sideSlip-.045)/.16,0,1);
-    this.esc=stability>.08||brakeTurn>.12;
+    this.esc=stability>.08||(!this.frontLocked&&(brakeTurn>.12||brakeSlip*help>.08));
     const toeFront=car.toeFront??0,toeRear=car.toeRear??0;
     const steerDamping=clamp(1+toeRear*.23+toeFront*.09,.46,1.55);
     const heating=(temp,slip,load,locked,toe)=>{
@@ -149,7 +169,7 @@ export class DrivingState {
     this.lateralG=approach(this.lateralG,lateral/g,9,dt);
     const held=stop&&speed<.35;
     const effectiveForward=held?0:forward;
-    this.acceleration=approach(this.acceleration,effectiveForward,8,dt);
+    this.acceleration=approach(this.acceleration,effectiveForward,8*(.65+.35*pitchDamper),dt);
     this.u=clamp(u+(forward+v*this.yawRate)*dt,-top,top);
     if(stop&&(Math.abs(u)<.35||u*this.u<=0)){this.u=0;if(Math.abs(this.v)<.6)this.v=0;}
     const lowSpeed=clamp((speed-1.2)/5,0,1);
@@ -159,8 +179,9 @@ export class DrivingState {
     const yawTarget=clamp(alignedYaw,-grip*g/Math.max(6,speed),grip*g/Math.max(6,speed));
     const correction=clamp((yawTarget-this.yawRate)*2.8,-2.1,2.1)*stability
       +clamp((yawTarget-this.yawRate)*spinGuard*2.3,-7,7);
-    const brakeYawTarget=Math.sign(alignedYaw)*Math.min(Math.abs(alignedYaw),Math.abs(yawTarget));
-    const brakeCorrection=clamp((brakeYawTarget-this.yawRate)*5,-3.2,3.2)*brakeTurn;
+    const brakeYawTarget=yawTarget*(1-.45*brake)+clamp(v/Math.max(speed,3),-.3,.3)*2;
+    const brakeCorrection=this.frontLocked?0:clamp((brakeYawTarget-this.yawRate)*5,-3.2,3.2)*brakeTurn
+      +clamp(2*v/Math.max(speed,3)-this.yawRate,-1.2,1.2)*brakeSlip*help*4;
     const inertialYaw=this.yawRate+(moment*(car.yawResponse??1)*(car.layout==='mid'?1.10:car.layout==='rear'?.94:1)/(mass*(length*.49)**2)-this.yawRate*(.49*steerDamping+(!steer?.19:0))+correction+brakeCorrection)*dt;
     const parkingYaw=this.u*Math.tan(delta)/length;
     this.yawRate=clamp(approach(inertialYaw,parkingYaw,(1-lowSpeed)*13,dt),-2.9,2.9);
@@ -197,8 +218,14 @@ export class DrivingState {
     this.off=contact.d>track.h+.65;
     this.slip=Math.atan2(this.v,Math.max(2,Math.abs(this.u)))/radians;
     this.rearSlip=Math.max(Math.abs(rearSlip),handbrake&&speed>6?.27:0);
-    this.roll=approach(this.roll,clamp(lateral*.016/(springFront+springRear),-.105,.105),4.5*((car.damperFront??1)+(car.damperRear??1)),dt);
-    this.dive=approach(this.dive,clamp(-effectiveForward*.005/(effectiveForward<0?springFront:springRear),-.075,.075),12*(forward<0?(car.damperFront??1):(car.damperRear??1)),dt);
+    const rollSpring=(springFront+springRear)/2;
+    const pitchSpring=effectiveForward<0?springFront:springRear;
+    const rollTarget=clamp(lateral/g*cg/car.width*.112/rollSpring,-.049,.049);
+    const diveTarget=clamp(-effectiveForward/g*cg/length*.115/pitchSpring,-.041,.041);
+    this.rollRate=suspensionRate(this.roll,this.rollRate,rollTarget,11*Math.sqrt(rollSpring),.82*(df+dr)/2,dt);
+    this.diveRate=suspensionRate(this.dive,this.diveRate,diveTarget,13*Math.sqrt(pitchSpring),.84*pitchDamper,dt);
+    this.roll+=this.rollRate*dt;
+    this.dive+=this.diveRate*dt;
     const n=track.n;
     let advance=contact.i-old.i;
     if(advance>n/2)advance-=n;
