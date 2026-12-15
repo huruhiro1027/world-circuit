@@ -2,7 +2,7 @@ import {recordVideo} from '../scripts/video.js';
 import {performancePoints,ppProfile,ppLimits,ppRules,suggestTune} from '../scripts/pp.js';
 import {buildAIGhost,ghostPose,loadGhosts} from '../scripts/ghost.js';
 import {contactBetween,raceEligibility} from '../scripts/race-rules.js';
-import {createOnlineRace,onlineRequest,sampleRelayPose} from '../scripts/online.js';
+import {createOnlineRace,onlineRequest,sampleRemotePose} from '../scripts/online.js';
 import {loadReplays,applyReplay} from '../scripts/replay.js';
 import {setupTouch} from '../scripts/mobile.js';
 import {createGamepad} from '../scripts/gamepad.js';
@@ -279,7 +279,7 @@ async function start(){
       drive.heading=p.heading;drive.contact=track.project(drive.x,drive.z,gridIndex);
       home.hidden=true;roomDialog.close();keys.clear();renderer.domElement.focus({preventScroll:true});
     },
-    opponent(member,pose,relayTime){
+    opponent(member,pose,sampleTime,relayed){
       let ghost=ghosts.get(member.id);
       const data=member.car.assetId?cars.find(car=>car.id===member.car.assetId):cars[member.car.model];
       if(!ghost&&data){
@@ -314,12 +314,11 @@ async function start(){
       }
       if(ghost){
         const now=performance.now();
-        if(Number.isFinite(relayTime)){
-          if(!ghost.relaySamples||now-ghost.seen>1250)ghost.relaySamples=[];
-          const samples=ghost.relaySamples;
-          if(!samples.length||samples.at(-1).at<relayTime)samples.push({pose,at:relayTime});
-          if(samples.length>12)samples.shift();
-        }
+        if(!ghost.samples||now-ghost.seen>600||ghost.relayed!==relayed)ghost.samples=[];
+        ghost.relayed=relayed;
+        const samples=ghost.samples;
+        if(!samples.length||samples.at(-1).at<sampleTime)samples.push({pose,at:sampleTime});
+        if(samples.length>12)samples.shift();
         ghost.pose=pose;ghost.seen=now;
       }
     },
@@ -1462,19 +1461,14 @@ async function start(){
         if(pose){referenceGhost.root.position.set(...pose.slice(0,3));referenceGhost.root.rotation.y=pose[3];}
       }
       const finishedPeers=new Set(online.roster.filter(member=>member.finish!=null).map(member=>member.id));
-      for(const [id,{car,pose,seen,dimensions,relaySamples}] of ghosts){
+      for(const [id,{car,pose,seen,dimensions,samples,relayed}] of ghosts){
         const fresh=now-seen<1250;
         car.root.visible=fresh;
         if(!fresh)continue;
         const [x,y,z,heading]=pose;
-        if(relaySamples?.length){
-          const [drawX,drawY,drawZ,drawHeading]=sampleRelayPose(relaySamples,now);
-          car.root.position.set(drawX,drawY,drawZ);
-          car.root.rotation.y=drawHeading;
-        }else{
-          car.root.position.lerp(target.set(x,y,z),Math.min(1,dt*15));
-          car.root.rotation.y+=Math.atan2(Math.sin(heading-car.root.rotation.y),Math.cos(heading-car.root.rotation.y))*Math.min(1,dt*15);
-        }
+        const [drawX,drawY,drawZ,drawHeading]=sampleRemotePose(samples,now,relayed);
+        car.root.position.set(drawX,drawY,drawZ);
+        car.root.rotation.y=drawHeading;
         if(countdown||finishedPeers.has(id))continue;
         const local={x:drive.x,y:drive.y,z:drive.z,heading:drive.heading,
           width:roadCar.width,height:roadCar.height,length:roadCar.length};

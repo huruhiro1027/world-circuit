@@ -182,7 +182,7 @@ export class Matchmaker {
         }
         [...known,...newcomers].forEach((p,i)=>{p.grid=i;});
         state.round=(state.round??0)+1;
-        state.phase='connecting';state.connectBy=now+65000;state.relayAt=now+12500;
+        state.phase='connecting';state.connectBy=now+65000;state.relayAt=now+22000;
         state.transport='p2p';
         for(const member of state.members){member.ready=false;delete member.pose;}
         const staleSignals=[...await tx.list({prefix:'signal:'})].map(([key])=>key);
@@ -212,7 +212,7 @@ export class Matchmaker {
 
       }
       if(action==='poll'&&state.phase==='race'&&state.transport==='relay'&&now>=state.startAt&&
-        !self.dnf&&!self.left&&validPose(input.pose)&&input.pose[6]>(self.pose?.values[6]??0)&&now-(self.pose?.at??0)>=100){
+        !self.dnf&&!self.left&&validPose(input.pose)&&input.pose[6]>(self.pose?.values[6]??0)&&now-(self.pose?.at??0)>=90){
         self.pose={values:input.pose,at:now};
       }
       if(state.phase==='race'){
