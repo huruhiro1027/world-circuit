@@ -170,6 +170,7 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
     join,stop,
     get code(){return session?.code;},
     get active(){return !!session;},
+    progress(id){return session?.progress[id];},
     get settings(){return session?.settings;},
     get phase(){return session?.phase;},
     get finished(){return Boolean(session?.finished);},

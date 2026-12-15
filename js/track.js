@@ -319,7 +319,26 @@ export function createTrack(config){
     return new T.Vector3(p.x+Math.cos(p.heading)*l,p.y+p.bank*l+dy,p.z-Math.sin(p.heading)*l);
   }
   const bounds=new T.Box3().setFromPoints(points.map(p=>new T.Vector3(p.x,p.y,p.z)));
-  return {config,points,n,h,wrap,edge,project,bounds,bridge,scale,origin};
+  const distances=[0];
+  for(let i=0;i<(open?n-1:n);i++){
+    const a=points[i],b=points[wrap(i+1)];
+    distances.push(distances[i]+Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z));
+  }
+  const first=config.stage?config.start:0;
+  const last=config.stage?config.finish:distances.length-1;
+  const lapDistance=distances[last]-distances[first];
+  function distanceAtProgress(progress){
+    const laps=Math.floor(progress);
+    // Negative progress is the approach to the start gate.
+    const section=progress<0
+      ?first+progress*(last-first)+(open?0:last)
+      :first+(progress-laps)*(last-first);
+    const index=clamp(section,0,distances.length-1);
+    const i=Math.floor(index);
+    const metres=lerp(distances[i],distances[Math.min(i+1,distances.length-1)],index-i)-distances[first];
+    return metres+(progress<0?(open?0:-lapDistance):laps*lapDistance);
+  }
+  return {config,points,n,h,wrap,edge,project,bounds,bridge,scale,origin,distanceAtProgress};
 }
 
 export function makeTrackScene(track,materials) {

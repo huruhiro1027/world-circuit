@@ -248,8 +248,10 @@ async function start(){
           const li=document.createElement('li');
           li.textContent=member.name+(member.dnf?' · DNF':member.finish!=null?' · '+formatLap(member.finish):'');
           const ghost=ghosts.get(member.id),fresh=ghost&&performance.now()-ghost.seen<1250;
-          const distance=member.id===self?0:fresh?Math.round(Math.hypot(
-            drive.x-ghost.car.root.position.x,drive.y-ghost.car.root.position.y,drive.z-ghost.car.root.position.z)):null;
+          const ownProgress=online.progress(self);
+          const otherProgress=member.finish!=null?settings.laps:ghost?.pose?.[4];
+          const distance=member.id===self?0:(fresh||member.finish!=null)&&Number.isFinite(ownProgress)&&Number.isFinite(otherProgress)
+            ?Math.round(Math.abs(track.distanceAtProgress(otherProgress)-track.distanceAtProgress(ownProgress))):null;
           const gap=document.createElement('span');
           gap.className='raceDistance';gap.textContent=distance===null?' —':' '+distance+' m';
           li.append(gap);li.classList.toggle('self',member.id===self);return li;
@@ -1407,7 +1409,14 @@ async function start(){
       const regulatedCar=speedCap?{...carSpec,speedLimiter:true,top:carSpec.speedLimiter?Math.min(speedCap,carSpec.top):speedCap}:carSpec;
       const formationCar=inRace&&room.startMode==='rolling'?{...regulatedCar,formationSpeed:80/3.6}:null;
       $('rollingStatus').hidden=!formationCar||drive.timing;
-      const progress=completedLaps+(drive.timing?Math.max(0,Math.min(.999,drive.progress/(track.config.stage?track.config.finish-track.config.start:track.n))):-.01);
+      let progress=completedLaps;
+      if(inRace&&completedLaps<room.laps){
+        const start=track.config.stage?track.config.start:0;
+        const count=track.config.stage?track.config.finish-start:track.n;
+        const {i,t}=drive.contact;
+        const sections=drive.timing?drive.progress+t:i+t-start-(track.config.stage||i<track.n/2?0:track.n);
+        progress+=Math.max(-1,Math.min(1,sections/count));
+      }
       const countdown=online.tick(now,drive,progress);
       accumulator=countdown?0:accumulator+dt;
       if(countdown)rememberPose();

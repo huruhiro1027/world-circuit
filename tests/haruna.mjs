@@ -50,3 +50,15 @@ assert(results[0].valid&&state.stageDone);
 state.reset();assert(!state.stageDone&&!state.timing&&state.elapsed===0);
 console.log({distance,drop:points[start].y-points[finish].y,ghost:run.seconds});
 }
+
+// The HUD uses centreline distance, including the distance before the start and lap crossings.
+for(const config of [courses[0],...courses.filter(course=>course.stage)]){
+  const t=createTrack(config),metres=t.distanceAtProgress;
+  const n=config.stage?config.finish-config.start:t.n;
+  const start=config.stage?config.start:0;
+  const segment=t.edge(start).distanceTo(t.edge(start+1));
+  assert(Math.abs(metres(1/n)-segment)<1e-6);
+  assert(Math.abs(metres(1+1/n)-metres(1)-segment)<1e-6);
+  assert(metres(-1/n)<0&&metres(0)===0&&metres(1)>1000);
+  assert(metres(1)-metres(.9999)<5);
+}

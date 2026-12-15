@@ -22,7 +22,9 @@ export function ppProfile(car,tune){
 export function suggestTune(tune,target,style,evaluate,vehicle){
   const preferences={
     grip:{tires:['raceSoft','race','sport','street'],weight:2,wing:!vehicle.lockedAppearance,
-      performance:{brakeForce:115,finalDrive:4.20}},
+      performance:{brakeForce:130,finalDrive:3.65,aeroFront:vehicle.drive==='RR'?45:vehicle.drive==='MR'?47:52,
+        cgHeight:vehicle.shape==='wagon'?48:39,maxSteer:39,yawResponse:vehicle.drive==='RR'?104:110,
+        ...(vehicle.drive==='AWD'?{frontSplit:38}:null)}},
     normal:{tires:['sport','street','race'],weight:0,wing:false,
       performance:{brakeForce:100,finalDrive:3.65}},
     straight:{tires:['street','sport'],weight:0,wing:false,
@@ -36,13 +38,15 @@ export function suggestTune(tune,target,style,evaluate,vehicle){
     assist:'normal',abs:true,tcs:true};
   const key=vehicle.secret?'yarisTorque':'torque';
   const min=vehicle.secret?1000:50,max=vehicle.secret?2800:1400;
-  const base=vehicle.secret?{yarisGrip:style==='grip'?150:100,yarisAero:style==='grip'?.85:.2,yarisGuard:130}:
-    {tireGrip:{grip:115,normal:100,straight:95}[style],downforce:{grip:.65,normal:.25,straight:0}[style]};
+  const base=vehicle.secret?{yarisGrip:style==='grip'?195:100,yarisAero:style==='grip'?1.65:.2,yarisGuard:style==='grip'?80:130}:
+    {tireGrip:{grip:120,normal:100,straight:95}[style],downforce:{grip:1.2,normal:.25,straight:0}[style]};
   const packages=[{}, {intake:'turbo',limit:10500,peakRpm:9400},
     {intake:'turbo',limit:16000,peakRpm:14800,displacement:10},
     {intake:'turbo',limit:20000,peakRpm:19800,displacement:22,kg:900},
     {intake:'na',limit:4500,peakRpm:3200,displacement:.6,kg:2400}];
   if(vehicle.secret)for(const displacement of [1.5,1,.75,.6])packages.push({intake:'na',displacement,limit:6500,peakRpm:5400,yarisGrip:style==='grip'?110:100,yarisAero:style==='grip'?.2:0},{intake:'na',displacement,limit:4500,peakRpm:3200,kg:2400,yarisGrip:100,yarisAero:0});
+  if(style==='grip'&&!vehicle.secret)packages.push(
+    {intake:'na',limit:4500,peakRpm:3200,displacement:.6,kg:2400,downforce:.35,tireGrip:105});
   let best=null,score=-Infinity;
   for(const tires of preset.tires)for(const pack of packages){
     const spec={...performance,...base,...pack,ballast:0};
