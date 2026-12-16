@@ -1,4 +1,4 @@
-import {haruna,akagi,mountainGrid} from './haruna.js';
+import {haruna,akagi,tsubaki,mountainGrid} from './haruna.js';
 import {referenceCourses} from '../data/reference-courses.js';
 import {terrainGrids} from '../data/terrain-grids.js';
 import * as T from 'three';
@@ -72,6 +72,7 @@ export const courses=[
   haruna,akagi,
   {id:'banked-circle',name:'バンクド・サークル',location:'架空コース / 高速周回試験場',
     length:12000,width:22,profile:[0,0,0,0],original:true,highSpeed:true,circle:true,rankingCourse:35},
+  tsubaki,
 ];
 export function rng(seed) {
   return ()=> {
@@ -250,7 +251,7 @@ export function createTrack(config){
     });
   }
   const daytona=config.id==='daytona_oval';
-  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),daytona?58:config.stage?34:18).map((y,i)=>{
+  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),daytona?58:config.id==='tsubaki_line'?64:config.stage?34:18).map((y,i)=>{
     // Spa: compress at Eau Rouge, climb through the right and crest
     // just as Raidillon opens onto Kemmel. Blend into the surveyed path.
     if(config.id==='be-1925'){
@@ -522,6 +523,9 @@ export function makeTrackScene(track,materials) {
   }
   function ground(x,z) {
     if(config.school)return -.10;
+    // A level infield below the inner bank stays clear across the entire
+    // circle, including between the large triangles of the terrain mesh.
+    if(config.circle)return -8;
     const natural=naturalHeight(x,z);
     let closest=Infinity,grade=natural,ceiling=Infinity;
     for(const i of nearby(x,z,2)){
@@ -576,6 +580,11 @@ export function makeTrackScene(track,materials) {
   for(const side of [-1,1]){
     if(config.school){strip(...(side>0?[h,h+1.2]:[-h-1.2,-h]),-.025,shoulderGrass);continue;}
     const shoulder=(i,d)=>{
+      if(config.circle){
+        const p=edge(i,side*d,-.05);
+        if(d>rail+.25)p.y=terrainSurface(p.x,p.z)-.08;
+        return p;
+      }
       if(config.stage){
         const p=edge(i,side*d);
         if(d>rail+.25)p.y=terrainSurface(p.x,p.z)-.6;
@@ -592,7 +601,7 @@ export function makeTrackScene(track,materials) {
       return p;
     };
     const clear=i=>!bridge||Math.abs(i-bridge.high)>13;
-    const bands=config.stage?[[rail+.25,12.28]]:config.id==='nur_24h'?[[h+5.15,12],[12,13.4]]:[[h+5.16,h+8],[h+8,h+12],[h+12,h+19]];
+    const bands=config.circle?[[rail+.25,h+21]]:config.stage?[[rail+.25,config.verge??12.28]]:config.id==='nur_24h'?[[h+5.15,12],[12,13.4]]:[[h+5.16,h+8],[h+8,h+12],[h+12,h+19]];
     for(const [inner,outer] of bands){
       const a=side>0?inner:outer,b=side>0?outer:inner;
       ribbon(i=>[shoulder(i,a),shoulder(i,b),shoulder(i+1,a),shoulder(i+1,b)],shoulderGrass,clear);
@@ -856,7 +865,7 @@ export function makeTrackScene(track,materials) {
     batch.receiveShadow=true;
     group.add(batch);
   }
-  return {group,dispose(){
+  return {group,terrainSurface,dispose(){
     group.traverse(node=>{
       node.geometry?.dispose();
       if(node.isInstancedMesh)node.dispose();

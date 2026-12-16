@@ -147,7 +147,7 @@
     <form id="roomCreate">
       <h3>部屋を作成</h3>
       <div class="grid">
-        <label>未投票時のサーキット<select id="roomTrack"></select></label><canvas id="roomCreateMap" class="roomMap" width="400" height="155" aria-label="選択中のコースのレイアウト"></canvas><label>天候<select id="roomWeather"></select></label>
+        <label>未投票時のサーキット<select id="roomTrack"></select></label><canvas id="roomCreateMap" class="roomMap" width="960" height="372" aria-label="選択中のコースのレイアウト"></canvas><label>天候<select id="roomWeather"></select></label>
         <label>最大人数<input id="roomCapacity" type="number" min="2" max="8" value="8" required></label>
         <label>参加上限 PP<select id="roomPP"></select></label>
         <label>周回数<input id="roomLaps" type="number" min="1" max="10" value="1" required></label>
@@ -181,7 +181,7 @@
   <details id="roomVote" hidden>
     <summary id="roomVoteChoice">コースを選択</summary>
     <div id="roomVoteTracks" aria-label="コース一覧"></div>
-    <canvas id="roomVoteMap" class="roomMap" width="400" height="155" aria-label="選択したコースのレイアウト" hidden></canvas>
+    <canvas id="roomVoteMap" class="roomMap" width="960" height="372" aria-label="選択したコースのレイアウト" hidden></canvas>
   </details>
   <p id="roomReadyWarning" role="alert" hidden></p>
   <p id="hostStartNotice" role="status" hidden>全員準備OK！「レーススタート！」を押して対戦を始めよう。</p>

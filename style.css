@@ -342,7 +342,7 @@ body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
 #roomDialog [aria-invalid=true]{outline:2px solid #ffbc75;outline-offset:2px}
 #roomVote{margin-block:10px}
 #roomVoteChoice{padding:9px 12px;border:1px solid #516673;border-radius:6px;cursor:pointer}
-#roomVoteTracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:6px;max-height:300px;overflow:auto;margin-top:8px}
+#roomVoteTracks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:300px;overflow:auto;margin-top:8px}
 #roomVoteTracks button{min-width:0;text-align:left;display:grid;gap:4px;align-content:start;font-size:12px}
 #roomVoteTracks canvas{display:block;width:100%;height:auto;background:#111d25;border-radius:4px}
 #roomVoteTracks button[aria-pressed=true]{border-color:#dcf777;color:#dcf777}

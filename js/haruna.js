@@ -2,20 +2,34 @@ import * as T from 'three';
 import {route} from '../data/haruna.js';
 
 import {route as akagiRoute} from '../data/akagi.js';
+import {route as tsubakiRoute} from '../data/tsubaki.js';
 export const haruna=stage(route,'haruna_downhill_gps','榛名山','HARUNA',9445,33);
 // Last two samples turn back across the finish runoff.
 export const akagi=stage(akagiRoute.slice(0,-2),'akagi_downhill','赤城山','AKAGI',5845,34);
-function stage(route,id,name,banner,length,rankingCourse){
-  const path=new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p)),false,'centripetal');
+export const tsubaki=stage(tsubakiRoute,'tsubaki_line','椿ライン','TSUBAKI',18929,36,
+  {location:'日本 / 湯河原・箱根 · 峠・片道',name:'椿ライン',verge:10.8});
+function stage(route,id,name,banner,length,rankingCourse,labels={}){
+  const steep=id==='tsubaki_line';
+  const path=new T.CatmullRomCurve3(route.map(([x,y,z])=>new T.Vector3(x,steep?0:y,z)),false,'centripetal');
   path.arcLengthDivisions=6000;
   const steps=Math.round(path.getLength()/3.5);
   const start=54,finish=start+steps;
   let cached;
   return {id,name:name+'・ダウンヒル',banner,location:'日本 / 群馬県 · 峠下り・片道',
-    osm:true,width:14,length,stage:true,rankingCourse,start,finish,
-    downhill:()=>cached??=buildLine(path,steps,start,finish)};
+    osm:true,width:14,length,stage:true,rankingCourse,start,finish,...labels,
+    downhill:()=>{
+      if(cached)return cached;
+      cached=buildLine(path,steps,start,finish,steep?.54:.74);
+      if(steep)for(let i=0;i<cached.length;i++){
+        const fraction=T.MathUtils.clamp((i-start)/steps,0,1);
+        const vertex=path.getUtoTmapping(fraction)*(route.length-1);
+        const a=Math.floor(vertex);
+        cached[i].y=T.MathUtils.lerp(route[a][1],route[Math.min(a+1,route.length-1)][1],vertex-a);
+      }
+      return cached;
+    }};
 }
-function buildLine(path,steps,start,finish){
+function buildLine(path,steps,start,finish,curvatureLimit){
   const samples=path.getSpacedPoints(steps);
   // Extend tangentially for rolling grids and braking after the finish.
   const incoming=path.getTangentAt(0).setY(0).normalize();
@@ -43,8 +57,8 @@ function buildLine(path,steps,start,finish){
       const a=line[i-1],b=line[i],c=line[i+1];
       bend.addVectors(a,c).addScaledVector(b,-2).setY(0);
       const curvature=bend.length();
-      if(curvature>.74){
-        bend.multiplyScalar((1-.74/curvature)/6);
+      if(curvature>curvatureLimit){
+        bend.multiplyScalar((1-curvatureLimit/curvature)/6);
         a.sub(bend);b.addScaledVector(bend,2);c.sub(bend);
       }
     }
