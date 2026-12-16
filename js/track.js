@@ -70,6 +70,8 @@ export const courses=[
       [105,4],[123,4],[137,-9],[137,-39],[126,-54],[99,-59],[73,-59],
       [57,-52],[45,-38],[30,-35],[15,-49],[3,-50],[-3,-36],[0,-20]]},
   haruna,akagi,
+  {id:'banked-circle',name:'バンクド・サークル',location:'架空コース / 高速周回試験場',
+    length:12000,width:22,profile:[0,0,0,0],original:true,highSpeed:true,circle:true,rankingCourse:35},
 ];
 export function rng(seed) {
   return ()=> {
@@ -179,6 +181,14 @@ function buildCrossing(samples) {
 }
 
 function circuitPath(config) {
+  if(config.circle){
+    const radius=config.length/(2*Math.PI),count=Math.ceil(config.length/3.5);
+    const samples=Array.from({length:count},(_,index)=>{
+      const angle=2*Math.PI*index/count;
+      return new T.Vector3(radius*(1-Math.cos(angle)),0,radius*Math.sin(angle));
+    });
+    return {samples,scale:1,origin:new T.Vector3()};
+  }
   const nodes=config.points.filter(([x,z],i,a)=>!i||Math.hypot(x-a[i-1][0],z-a[i-1][1])>.2);
   if(Math.hypot(nodes[0][0]-nodes.at(-1)[0],nodes[0][1]-nodes.at(-1)[1])<2)nodes.pop();
   const dense=[];
@@ -239,7 +249,8 @@ export function createTrack(config){
       return sum/total;
     });
   }
-  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),config.stage?34:18).map((y,i)=>{
+  const daytona=config.id==='daytona_oval';
+  const elevations=smoothSamples(samples.map((p,i)=>config.stage?p.y:profile(config.profile,i/(open?n-1:n))),daytona?58:config.stage?34:18).map((y,i)=>{
     // Spa: compress at Eau Rouge, climb through the right and crest
     // just as Raidillon opens onto Kemmel. Blend into the surveyed path.
     if(config.id==='be-1925'){
@@ -264,20 +275,24 @@ export function createTrack(config){
   const bowlCenter=Math.round((config.carousel??0)*n);
   let bowlTurn=0;
   for(let j=-16;j<=16;j++)bowlTurn+=rawTurns[wrap(bowlCenter+j)];
-  const turns=smoothSamples(rawTurns,6);
+  const turns=smoothSamples(rawTurns,daytona?38:6);
+  // Use the oval's broad turns for banking. Local survey curvature contains
+  // small direction reversals that should not change the crossfall.
+  const ovalTurn=Math.sign(turns.reduce((sum,turn)=>sum+turn,0));
   let points=samples.map((point,i)=>{
     const a=samples[wrap(i-2)],b=samples[wrap(i+2)];
     const heading=Math.atan2(b.x-a.x,b.z-a.z);
     const turn=turns[i];
     const bowl=config.carousel===undefined?0:(1-smoothstep(Math.abs(i/n-config.carousel),.0013,.0041))*.36*-Math.sign(bowlTurn);
-    const bank=config.stage?clamp(-turn*.26,-.055,.055):open||config.school?0:config.id==='daytona_oval'
-      ?-Math.sign(turn)*.541*smoothstep(Math.abs(turn),0,.045)
+    const bank=config.circle?-Math.tan(Math.PI/9):daytona
+      ?-ovalTurn*Math.tan(31*Math.PI/180)*smoothstep(turn*ovalTurn,.005,.025)
+      :config.stage?clamp(-turn*.26,-.055,.055):open||config.school?0
       :config.highSpeed
       ?-Math.sign(turn)*.29*smoothstep(Math.abs(turn),.002,.016)
       :clamp(-turn*.38,-.15,.15)+.013*Math.sin(i/n*14*Math.PI)+bowl;
     return {x:point.x,z:point.z,y:elevations[i],heading,bank,turn,pitch:Math.atan2(elevations[wrap(i+1)]-elevations[wrap(i-1)],config.stage?Math.hypot(b.x-a.x,b.z-a.z)/2:config.length/n*2)};
   });
-  const banks=smoothSamples(points.map(point=>point.bank),config.stage?12:config.id==='nur_24h'?10:4);
+  const banks=smoothSamples(points.map(point=>point.bank),daytona?44:config.stage?12:config.id==='nur_24h'?10:4);
   points.forEach((point,i)=>{point.bank=banks[i];if(config.stage){point.sin=Math.sin(point.heading);point.cos=Math.cos(point.heading);}});
   if(config.stage)points.forEach((p,i)=>{
     const a=points[wrap(i-1)],b=points[wrap(i+1)];

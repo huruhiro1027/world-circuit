@@ -328,3 +328,22 @@ body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
 #rankingLogin {display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-bottom:8px}
 #rankingLogin[hidden] {display:none}
 @media(max-width:620px){.homeTrackArt {top:35%;width:95%;right:-20%;opacity:.27}.modeCards button {min-width:min(100%,205px)}}
+
+.homeTrackMotion{position:absolute;inset:0;width:100%;height:100%;filter:drop-shadow(0 0 8px #dfff9e)}
+#homeScreen::after{content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;
+  background:linear-gradient(118deg,transparent 20%,#bfed9620 50%,transparent 75%);
+  background-size:260% 100%;animation:homeSweep 7s ease-in-out infinite}
+@keyframes homeSweep{0%,100%{background-position:100% 0}50%{background-position:0 0}}
+@keyframes hostReadyPulse{50%{box-shadow:0 0 18px #defba285}}
+#roomStart.hostReady{animation:hostReadyPulse 1.4s ease-in-out infinite}
+#hostStartNotice,#roomReadyWarning{padding:10px 12px;border:1px solid;border-radius:7px;font-weight:700}
+#hostStartNotice{color:#dffca0;background:#253b27}
+#roomReadyWarning{color:#ffdeae;background:#3a281d}
+#roomDialog [aria-invalid=true]{outline:2px solid #ffbc75;outline-offset:2px}
+#roomVote{margin-block:10px}
+#roomVoteChoice{padding:9px 12px;border:1px solid #516673;border-radius:6px;cursor:pointer}
+#roomVoteTracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:6px;max-height:300px;overflow:auto;margin-top:8px}
+#roomVoteTracks button{min-width:0;text-align:left;display:grid;gap:4px;align-content:start;font-size:12px}
+#roomVoteTracks canvas{display:block;width:100%;height:auto;background:#111d25;border-radius:4px}
+#roomVoteTracks button[aria-pressed=true]{border-color:#dcf777;color:#dcf777}
+@media(prefers-reduced-motion:reduce){.homeTrackMotion{display:none}#homeScreen::after,#roomStart.hostReady{animation:none}}

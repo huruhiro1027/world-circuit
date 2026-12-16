@@ -15,7 +15,7 @@
 <button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
 <main id="stage">
 <section id="homeScreen" aria-labelledby="homeTitle">
-  <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas></div>
+  <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas><svg class="homeTrackMotion" viewBox="0 0 640 500"><circle r="5" fill="#f3ffdc"><animateMotion id="homeTrackLap" dur="8s" repeatCount="indefinite"/></circle></svg></div>
   <div class="homeInner"><div class="homeKicker"><div class="flag"></div><span>3D RACING SIMULATOR</span></div><h1 id="homeTitle">WORLD<br><em>CIRCUIT</em></h1>
     <div class="modeCards">
       <button id="homeSolo"><strong>タイムアタック</strong><span>1人で走行・毎周計測</span></button>
@@ -178,8 +178,13 @@
   <label>希望天候<select id="roomPlayerWeather"><option value="">選択してください</option><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
   <label>スタート方法<select id="roomStartMode"><option value="standing">スタンディング</option><option value="rolling">ローリング（80 km/h）</option></select></label></div>
   <form id="roomPPForm" hidden><label>参加上限 PP<select id="roomLobbyPP"></select></label><button id="roomApplyPP">変更</button></form>
-  <canvas id="roomVoteMap" class="roomMap" width="400" height="155" aria-label="投票するコースのレイアウト"></canvas>
-  <form id="roomVote" hidden><label>コース投票<select id="roomVoteTrack"></select></label><button id="roomVoteButton">投票する</button></form>
+  <details id="roomVote" hidden>
+    <summary id="roomVoteChoice">コースを選択</summary>
+    <div id="roomVoteTracks" aria-label="コース一覧"></div>
+    <canvas id="roomVoteMap" class="roomMap" width="400" height="155" aria-label="選択したコースのレイアウト" hidden></canvas>
+  </details>
+  <p id="roomReadyWarning" role="alert" hidden></p>
+  <p id="hostStartNotice" role="status" hidden>全員準備OK！「レーススタート！」を押して対戦を始めよう。</p>
   <p id="roomVoteResult"></p><div class="roomActions"><button id="roomGarage">ガレージ</button><button id="roomReady" class="accent">準備OK</button><button id="roomStart" class="accent" hidden>対戦開始</button></div></section>
 </dialog>
 <dialog id="rankingDialog">

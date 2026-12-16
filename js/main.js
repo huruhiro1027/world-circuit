@@ -203,10 +203,11 @@ async function start(){
   }
   const scope=()=>({course:courses[routeIndex].rankingCourse??routeIndex,weather,rule:race.rule});
   const home=$('homeScreen'),roomDialog=$('roomDialog');
-  let canPrepare=false;
+  let canPrepare=false,hostCanStart=false;
   function refreshReadyButton(){
     const ready=$('roomReady').dataset.prepared==='true';
-    $('roomReady').disabled=lobbyBusy||!ready&&(!canPrepare||!$('roomPlayerName').value.trim()||!$('roomPlayerWeather').value);
+    $('roomReady').disabled=lobbyBusy;
+    $('roomStart').disabled=lobbyBusy||!hostCanStart;
     $('roomPlayerName').disabled=ready;$('roomPlayerWeather').disabled=ready;$('roomStartMode').disabled=ready;
   }
   function lockRaceControls(locked){document.body.classList.toggle('online-racing',locked);}
@@ -229,8 +230,7 @@ async function start(){
       $('roomStart').hidden=phase!=='lobby'||!room.host;
       const lobby=phase==='lobby';
       $('roomPPForm').hidden=!lobby||!room.host;
-      $('roomVoteMap').hidden=!lobby;
-      if(lobby&&$('roomVoteMap').dataset.course!==$('roomVoteTrack').value)previewRoomCourse('roomVoteTrack','roomVoteMap');
+      if(lobby)renderRoomVote(room.myVote);
       if(lobby&&room.host&&($('roomLobbyPP').dataset.current!==String(rules.maxPP??0))){
         $('roomLobbyPP').value=String(rules.maxPP??0);
         $('roomLobbyPP').dataset.current=$('roomLobbyPP').value;
@@ -247,7 +247,11 @@ async function start(){
       $('roomReady').textContent=me?.prepared?'準備を取り消す':'準備OK';
       $('roomReady').dataset.prepared=String(Boolean(me?.prepared));
       canPrepare=room.myVote!=null;refreshReadyButton();
-      $('roomStart').disabled=lobbyBusy||members.length<2||!members.every(member=>member.prepared);
+      hostCanStart=lobby&&room.host&&members.length>=2&&members.every(member=>member.prepared);
+      $('roomStart').disabled=lobbyBusy||!hostCanStart;
+      $('roomStart').textContent=hostCanStart?'レーススタート！':'対戦開始';
+      $('roomStart').classList.toggle('hostReady',hostCanStart);
+      $('hostStartNotice').hidden=!hostCanStart;
       if(phase==='lobby')$('roomRoster').replaceChildren(...members.map(member=>{
         const li=document.createElement('li');
         const car=member.car;
@@ -369,6 +373,7 @@ async function start(){
       selfLabel.hidden=true;delete $('roomLobbyPP').dataset.current;
       ghosts.clear();$('racePositions').hidden=true;$('spectatorStatus').hidden=true;lockRaceControls(false);
       $('roomChoices').hidden=false;$('roomLobby').hidden=true;
+      $('roomVote').open=false;clearReadyWarning();
     }
   });
   let rankingAccount=null;
@@ -487,10 +492,30 @@ async function start(){
       }finally{$('roomApplyPP').disabled=false;}
     });
   };
-  $('roomPlayerName').oninput=refreshReadyButton;
-  $('roomPlayerWeather').onchange=refreshReadyButton;
+  function clearReadyWarning(){
+    $('roomReadyWarning').hidden=true;
+    for(const id of ['roomPlayerName','roomPlayerWeather','roomVoteChoice'])$(id).removeAttribute('aria-invalid');
+  }
+  $('roomPlayerName').oninput=clearReadyWarning;
+  $('roomPlayerWeather').onchange=clearReadyWarning;
   $('roomReady').onclick=()=>void lobbyAction(async()=>{
     const prepared=$('roomReady').dataset.prepared==='true';
+    clearReadyWarning();
+    const required=[
+      ['roomPlayerName','プレイヤー名を入力してください。',Boolean($('roomPlayerName').value.trim())],
+      ['roomPlayerWeather','希望天候を選択してください。',Boolean($('roomPlayerWeather').value)],
+      ['roomVoteChoice','コースを選択してください。',canPrepare],
+    ].filter(([, ,valid])=>!valid);
+    if(!prepared&&required.length){
+      const warning=$('roomReadyWarning');
+      warning.textContent=required.map(([,message])=>message).join(' ');
+      warning.hidden=false;
+      for(const [id] of required)$(id).setAttribute('aria-invalid','true');
+      const [first]=required[0];
+      if(first==='roomVoteChoice')$('roomVote').open=true;
+      $(first).focus();
+      return;
+    }
     if(!prepared&&(cars[tune.index].lockedAppearance&&!source||$('notice').textContent.startsWith('GLBを読み込んで'))){
       $('roomStatus').textContent='車両の読み込みが終わってから準備OKを押してください。';return;
     }
@@ -509,14 +534,6 @@ async function start(){
     $('closeGarage').textContent='ロビーに戻る';
     setGarage(true);
   });
-  $('roomVote').onsubmit=e=>{
-    e.preventDefault();
-    void lobbyAction(async()=>{
-      $('roomVoteButton').disabled=true;
-      try{await online.vote(Number($('roomVoteTrack').value));}
-      finally{$('roomVoteButton').disabled=false;}
-    });
-  };
   $('roomStart').onclick=()=>void lobbyAction(()=>online.start());
   $('onlineMatch').onclick=openRoom;
   $('homeMulti').onclick=openRoom;
@@ -814,7 +831,7 @@ async function start(){
     $('track').add(new Option(c.name,i));
     if(!c.straight){
       const label=c.name+' · '+c.length.toLocaleString('ja-JP')+' m';
-      $('roomTrack').add(new Option(label,i));$('roomVoteTrack').add(new Option(label,i));
+      $('roomTrack').add(new Option(label,i));
     }
   }
   for(const option of $('weather').options)$('roomWeather').add(option.cloneNode(true));
@@ -1061,8 +1078,39 @@ async function start(){
   }
   const pit=$('paddock'),replayControls=$('replayTransport');
   const previewTracks=new Map();
-  for(const [select,map] of [['roomTrack','roomCreateMap'],['roomVoteTrack','roomVoteMap']]){
-    $(select).onchange=()=>previewRoomCourse(select,map);
+  $('roomTrack').onchange=()=>previewRoomCourse('roomTrack','roomCreateMap');
+  const voteList=$('roomVoteTracks');
+  const voteObserver=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.isIntersecting)continue;
+      const canvas=entry.target;
+      drawCoursePreview(Number(canvas.dataset.course),canvas);
+      voteObserver.unobserve(canvas);
+    }
+  },{root:voteList});
+  courses.forEach((course,index)=>{
+    if(course.straight)return;
+    const button=document.createElement('button'),canvas=document.createElement('canvas'),label=document.createElement('span');
+    button.type='button';button.value=index;button.setAttribute('aria-pressed','false');
+    canvas.width=128;canvas.height=78;canvas.dataset.course=index;canvas.setAttribute('aria-hidden','true');
+    label.textContent=course.name+' · '+course.length.toLocaleString('ja-JP')+' m';
+    button.append(canvas,label);voteList.append(button);voteObserver.observe(canvas);
+    button.onclick=()=>void lobbyAction(async()=>{
+      if(await online.vote(index)){
+        clearReadyWarning();$('roomVote').open=false;
+        $('roomVoteChoice').focus();
+      }
+    });
+  });
+  function renderRoomVote(index){
+    $('roomVoteChoice').textContent=index==null?'コースを選択':
+      courses[index].name+' · '+courses[index].length.toLocaleString('ja-JP')+' m';
+    for(const button of voteList.children)button.setAttribute('aria-pressed',String(index!=null&&Number(button.value)===index));
+    const map=$('roomVoteMap');
+    map.hidden=index==null;
+    if(index!=null&&map.dataset.course!==String(index)){
+      drawCoursePreview(index,map);map.dataset.course=index;
+    }
   }
   function previewRoomCourse(select,map){
     const index=Number($(select).value);
@@ -1189,6 +1237,10 @@ async function start(){
     const course=previewTracks.get(index),ctx=cv.getContext('2d');
     const {min,max}=course.bounds,scale=Math.min((cv.width-40)/(max.x-min.x),(cv.height-40)/(max.z-min.z));
     const point=p=>[cv.width/2+(p.x-(min.x+max.x)/2)*scale,cv.height/2+(p.z-(min.z+max.z)/2)*scale];
+    if(cv.id==='homeMap'){
+      const path=course.points.filter((_,i)=>i%4===0).map((p,i)=>(i?'L':'M')+point(p).map(v=>v.toFixed(1)).join(' ')).join(' ')+' Z';
+      $('homeTrackLap').setAttribute('path',path);
+    }
     ctx.clearRect(0,0,cv.width,cv.height);ctx.beginPath();
     course.points.forEach((p,i)=>i?ctx.lineTo(...point(p)):ctx.moveTo(...point(p)));
     if(!course.config.straight&&!course.config.stage)ctx.closePath();ctx.strokeStyle='#dcf777';ctx.lineWidth=3;ctx.stroke();
