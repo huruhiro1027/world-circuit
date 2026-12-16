@@ -6,8 +6,11 @@ import {route as tsubakiRoute} from '../data/tsubaki.js';
 export const haruna=stage(route,'haruna_downhill_gps','榛名山','HARUNA',9445,33);
 // Last two samples turn back across the finish runoff.
 export const akagi=stage(akagiRoute.slice(0,-2),'akagi_downhill','赤城山','AKAGI',5845,34);
-export const tsubaki=stage(tsubakiRoute,'tsubaki_line','椿ライン','TSUBAKI',18929,36,
-  {location:'日本 / 湯河原・箱根 · 峠・片道',name:'椿ライン',verge:10.8});
+// The source takes a side loop and returns over the same section in reverse
+// (samples 736–738 repeat at 762–764). Join the main road at the shared point.
+const tsubakiMainRoad=[...tsubakiRoute.slice(0,737),...tsubakiRoute.slice(765)];
+export const tsubaki=stage(tsubakiMainRoad,'tsubaki_line','椿ライン','TSUBAKI',18572,37,
+  {location:'日本 / 湯河原・箱根 · 峠・片道',name:'椿ライン',width:11,railOffset:1.3,verge:7.45,layoutVersion:2,recordKey:'椿ライン (改修後)'});
 function stage(route,id,name,banner,length,rankingCourse,labels={}){
   const steep=id==='tsubaki_line';
   const path=new T.CatmullRomCurve3(route.map(([x,y,z])=>new T.Vector3(x,steep?0:y,z)),false,'centripetal');

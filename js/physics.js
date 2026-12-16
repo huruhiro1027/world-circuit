@@ -228,7 +228,7 @@ export class DrivingState {
       if(this.endOfStraight){this.z=end-1;this.u=0;this.v=0;}
     }
     let contact=track.project(this.x,this.z,old.i);
-    const outside=track.h+(track.config.stage?2.25:4.45);
+    const outside=track.h+(track.config.railOffset!=null?track.config.railOffset-.45:track.config.stage?2.25:4.45);
     if(contact.d>outside){
       const nx=(this.x-contact.x)/contact.d,nz=(this.z-contact.z)/contact.d;
       this.x=contact.x+nx*outside;this.z=contact.z+nz*outside;

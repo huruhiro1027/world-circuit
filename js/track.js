@@ -361,7 +361,7 @@ export function makeTrackScene(track,materials) {
   const {points,n,h,wrap,edge,bounds,config,bridge}=track;
   const group=new T.Group(), random=rng(n);
   const start=config.start??0,open=config.straight||config.stage;
-  const rail=h+(config.stage?3.1:4.9);
+  const rail=h+(config.railOffset??(config.stage?3.1:4.9));
   const localMaps=[];
   const material=(color,params={})=>new T.MeshStandardMaterial({color,...params});
   const turf=material(0x7c9e56,{map:materials.grass,roughness:1,vertexColors:true});

@@ -138,7 +138,8 @@ async function start(){
       referenceRun=null;updateGhostStatus();return;
     }
     const level=ghostMenu.value;
-    const id=JSON.stringify(level==='hard'?[track.config.name,weather,race.rule]:[track.config.name,weather,race.rule,level]);
+    const name=track.config.recordKey??track.config.name;
+    const id=JSON.stringify(level==='hard'?[name,weather,race.rule]:[name,weather,race.rule,level]);
     if(referenceKey!==id)ghostResult='';
     if(referenceKey!==id||!referenceRun){
       referenceKey=id;
@@ -583,7 +584,7 @@ async function start(){
         if(view===rankingView)renderRanking([], 'オンラインランキングに接続できません。');
       });
     }else{
-      const items=ranking.matching(track.config.name,weather,race.rule);
+      const items=ranking.matching(track.config.recordKey??track.config.name,weather,race.rule);
       renderRanking(items.map(r=>({...r,name:race.players.find(p=>p.id===r.player)?.name??'—'})));
     }
   }
@@ -1262,7 +1263,7 @@ async function start(){
     const course=drawCoursePreview(index,$('pitMap'));
     const {min,max}=course.bounds;
     const grip={sun:1,cloud:.98,damp:.85,rain:.70}[$('pitWeather').value];
-    const best=ranking.matching(course.config.name,$('pitWeather').value,race.rule)[0];
+    const best=ranking.matching(course.config.recordKey??course.config.name,$('pitWeather').value,race.rule)[0];
     $('pitCourseStats').textContent=course.config.length.toLocaleString('ja-JP')+' m / 高低差 '+
       (max.y-min.y).toFixed(1)+' m / グリップ目安 '+grip.toFixed(2)+(best?' / ベスト '+formatLap(best.ms):'');
   }
@@ -1583,7 +1584,7 @@ async function start(){
           const valid=finished.valid&&qualifying&&Boolean(lapContext?.qualifying);
           soloResult={seconds:finished.seconds,valid,showUntil:now+5000};
           if(valid){
-            soloResult.note=ranking.record({course:track.config.name,weather,rule:race.rule,player:race.player,pp:performancePoints(ppProfile(carSpec,tune))},finished.seconds,carSpec.name);
+            soloResult.note=ranking.record({course:track.config.recordKey??track.config.name,weather,rule:race.rule,player:race.player,pp:performancePoints(ppProfile(carSpec,tune))},finished.seconds,carSpec.name);
             submitOnline(Math.round(finished.seconds*1000));
             if(referenceRun){
               const result=savedGhosts.save(referenceKey,finished.seconds,lapReplay.snapshot(),referenceRun.seconds);
