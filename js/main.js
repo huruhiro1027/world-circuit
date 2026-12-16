@@ -174,6 +174,19 @@ async function start(){
   const race=ranking.data;
   let service=false,connectionMessage='対戦サーバーを確認中です。',rankingView=0,completedLaps=0,soloResult=null,lobbyGarage=false,lobbyHome=false,lobbyBusy=false;
   const ghosts=new Map();
+  const progressHistory=new Map();
+  function leaderGap(leader,progress,now){
+    const samples=progressHistory.get(leader.id)??[];
+    if(!samples.length||progress<samples[0].progress||progress>samples.at(-1).progress)return null;
+    let lo=0,hi=samples.length-1;
+    while(lo<hi){
+      const mid=(lo+hi)>>1;
+      if(samples[mid].progress<progress)lo=mid+1;else hi=mid;
+    }
+    const end=samples[lo],begin=samples[Math.max(0,lo-1)];
+    const fraction=end.progress===begin.progress?1:(progress-begin.progress)/(end.progress-begin.progress);
+    return Math.max(0,(now-(begin.time+(end.time-begin.time)*fraction))/1000);
+  }
   const nameplates=$('raceNameplates'),labelPoint=new T.Vector3();
   let localName='',selfId;
   const selfLabel=document.createElement('span');
@@ -216,6 +229,8 @@ async function start(){
       $('roomStart').hidden=phase!=='lobby'||!room.host;
       const lobby=phase==='lobby';
       $('roomPPForm').hidden=!lobby||!room.host;
+      $('roomVoteMap').hidden=!lobby;
+      if(lobby&&$('roomVoteMap').dataset.course!==$('roomVoteTrack').value)previewRoomCourse('roomVoteTrack','roomVoteMap');
       if(lobby&&room.host&&($('roomLobbyPP').dataset.current!==String(rules.maxPP??0))){
         $('roomLobbyPP').value=String(rules.maxPP??0);
         $('roomLobbyPP').dataset.current=$('roomLobbyPP').value;
@@ -244,9 +259,20 @@ async function start(){
         $('roomSummary').textContent+=' · '+(settings.startMode==='rolling'?'ローリング':'スタンディング');
         $('racePositions').hidden=false;
         $('positionsTitle').textContent=phase==='done'?'最終順位':'走行順位';
+        const now=performance.now(),leader=order[0];
+        for(const member of order){
+          const progress=member.finish!=null?settings.laps:online.progress(member.id);
+          if(!Number.isFinite(progress)||member.dnf)continue;
+          if(!progressHistory.has(member.id))progressHistory.set(member.id,[]);
+          const history=progressHistory.get(member.id),last=history.at(-1);
+          if(!last||progress>last.progress){
+            if(history.length>1&&now-history.at(-2).time<500)history.pop();
+            history.push({progress,time:now});
+          }
+        }
         $('positionRows').replaceChildren(...order.map(member=>{
           const li=document.createElement('li');
-          li.textContent=member.name+(member.dnf?' · DNF':member.finish!=null?' · '+formatLap(member.finish):'');
+          const name=document.createElement('span');name.className='racePositionName';name.textContent=member.name;li.append(name);
           const ghost=ghosts.get(member.id),fresh=ghost&&performance.now()-ghost.seen<1250;
           const ownProgress=online.progress(self);
           const otherProgress=member.finish!=null?settings.laps:ghost?.pose?.[4];
@@ -254,7 +280,13 @@ async function start(){
             ?Math.round(Math.abs(track.distanceAtProgress(otherProgress)-track.distanceAtProgress(ownProgress))):null;
           const gap=document.createElement('span');
           gap.className='raceDistance';gap.textContent=distance===null?' —':' '+distance+' m';
-          li.append(gap);li.classList.toggle('self',member.id===self);return li;
+          const delta=document.createElement('span');delta.className='raceDelta';
+          const seconds=member.id===leader.id?0:member.finish!=null&&leader.finish!=null
+            ?Math.max(0,(member.finish-leader.finish)/1000)
+            :(fresh||member.id===self)&&Number.isFinite(online.progress(member.id))?leaderGap(leader,online.progress(member.id),now):null;
+          delta.textContent=member.dnf?'DNF':member.id===leader.id?(member.finish!=null?formatLap(member.finish):'先頭')
+            :seconds==null?'—':(member.finish==null?'≈ ':'')+'+'+seconds.toFixed(2)+' 秒';
+          li.append(delta,gap);li.classList.toggle('self',member.id===self);return li;
         }));
       }
       for(const member of members)if(member.dnf&&ghosts.has(member.id)){
@@ -267,7 +299,7 @@ async function start(){
       if(settings.course!==routeIndex)changeCourse(settings.course,true);
       if(settings.weather!==weather)changeWeather(settings.weather,true);
       $('track').value=routeIndex;$('weather').value=weather;
-      restart();completedLaps=0;
+      restart();completedLaps=0;progressHistory.clear();
       $('spectatorStatus').hidden=true;
       const rolling=settings.startMode==='rolling';
       const gridIndex=track.wrap((track.config.start??track.n)-(rolling?34:8)-Math.floor(slot/2)*(rolling?5:3));
@@ -314,7 +346,13 @@ async function start(){
       }
       if(ghost){
         const now=performance.now();
-        if(!ghost.samples||now-ghost.seen>600||ghost.relayed!==relayed)ghost.samples=[];
+        if(!ghost.samples||now-ghost.seen>600||ghost.relayed!==relayed){
+          ghost.samples=[];ghost.jitter=0;ghost.renderDelay=relayed?180:95;
+        }else{
+          const cadence=relayed?105:50;
+          const variation=Math.min(cadence,Math.abs(now-ghost.seen-cadence));
+          ghost.jitter+=(variation-ghost.jitter)*.2;
+        }
         ghost.relayed=relayed;
         const samples=ghost.samples;
         if(!samples.length||samples.at(-1).at<sampleTime)samples.push({pose,at:sampleTime});
@@ -333,6 +371,31 @@ async function start(){
       $('roomChoices').hidden=false;$('roomLobby').hidden=true;
     }
   });
+  let rankingAccount=null;
+  async function refreshRankingAccount(){
+    try{rankingAccount=(await onlineRequest('ranking-session',undefined,AbortSignal.timeout(5000))).player;}
+    catch{return;}
+    $('rankingLogout').hidden=!rankingAccount;
+    $('rankingCreate').hidden=Boolean(rankingAccount);
+    $('rankingLogin').hidden=Boolean(rankingAccount);
+    $('rankingAccountStatus').textContent=rankingAccount?'ログイン中 · 有効ラップをアカウントに保存':'ゲスト · キーでログインできます';
+    void outbox.flush();
+  }
+  async function changeRankingAccount(action,key){
+    const panel=$('rankingAccount'),controls=panel.querySelectorAll('button');
+    controls.forEach(button=>button.disabled=true);
+    try{
+      const result=await onlineRequest('ranking-session',{action,key},AbortSignal.timeout(8000));
+      await refreshRankingAccount();
+      $('rankingKey').value='';
+      if(result.key)$('rankingAccountStatus').textContent='ログイン中 · このキーを控えてください '+result.key;
+      showRanking();
+    }catch(error){$('rankingAccountStatus').textContent=error.message;}
+    finally{controls.forEach(button=>button.disabled=false);}
+  }
+  $('rankingCreate').onclick=()=>void changeRankingAccount('create');
+  $('rankingLogout').onclick=()=>void changeRankingAccount('logout');
+  $('rankingLogin').onsubmit=e=>{e.preventDefault();void changeRankingAccount('login',$('rankingKey').value.trim().toLowerCase());};
   const outbox=lapOutbox(localStorage,
     value=>onlineRequest('rankings',value,AbortSignal.timeout(8000)),
     count=>{
@@ -345,6 +408,7 @@ async function start(){
     try{
       const status=await onlineRequest('status',undefined,AbortSignal.timeout(3000));
       service=status.rooms===true;
+      if(service)void refreshRankingAccount();
       connectionMessage=service?'部屋を作成するか、招待コードで参加できます。':
         status.mode==='solo'?'ソロ版で起動中です。Windowsでは START_ONLINE_WINDOWS.bat を起動し、http://127.0.0.1:8787/ を開いてください。':
         'このサーバーは対戦ルームに未対応です。最新版のWorkers版を起動してください。';
@@ -363,6 +427,7 @@ async function start(){
     if(online.active){online.stop();return;}
     if(!$('garage').hidden)setGarage(false);
     $('roomTrack').value=track.config.straight?'0':String(routeIndex);
+    previewRoomCourse('roomTrack','roomCreateMap');
     $('roomWeather').value=weather;
     $('roomStatus').textContent=connectionMessage;
     if(!service)void checkOnline();
@@ -468,7 +533,7 @@ async function start(){
         localStorage.setItem('wc-online-player',player);
       }catch{$('syncStatus').textContent='プレイヤーID保存失敗';return;}
     }
-    outbox.add({...scope(),player,name:person.name.slice(0,32),car:carSpec.name,ms,pp:performancePoints(ppProfile(carSpec,tune))});
+    outbox.add({...scope(),player:rankingAccount??player,account:rankingAccount,name:person.name.slice(0,32),car:carSpec.name,ms,pp:performancePoints(ppProfile(carSpec,tune))});
     if(!service)void checkOnline();
   }
   let lapContext=null;
@@ -487,11 +552,16 @@ async function start(){
     $('ruleDescription').textContent=regulations[race.rule].rule+'。縁石・緑の路肩は走行可。車体中心が舗装端から2 m超の状態が0.55秒続くか、3.5 mを超えるとラップ無効。';
     $('rankingScope').textContent=track.config.name+' / '+({sun:'晴れ',cloud:'曇り',damp:'小雨',rain:'雨'}[weather]);
     const view=++rankingView;
+    $('rankingPersonalBest').hidden=true;
     if(service&&$('rankingOnline').checked&&!track.config.straight){
       renderRanking([], '読み込み中…');
       const query=new URLSearchParams(scope());
-      void onlineRequest('rankings?'+query).then(({results})=>{
-        if(view===rankingView)renderRanking(results);
+      void onlineRequest('rankings?'+query,undefined,AbortSignal.timeout(8000)).then(({results,mine})=>{
+        if(view!==rankingView)return;
+        const best=$('rankingPersonalBest');
+        best.hidden=!mine;
+        best.textContent=mine?'アカウント自己ベスト '+formatLap(mine.ms)+' · '+mine.car:'';
+        renderRanking(results);
       }).catch(()=>{
         if(view===rankingView)renderRanking([], 'オンラインランキングに接続できません。');
       });
@@ -742,7 +812,10 @@ async function start(){
   let secretInput='';
   for(const [i,c] of courses.entries()){
     $('track').add(new Option(c.name,i));
-    if(!c.straight){$('roomTrack').add(new Option(c.name,i));$('roomVoteTrack').add(new Option(c.name,i));}
+    if(!c.straight){
+      const label=c.name+' · '+c.length.toLocaleString('ja-JP')+' m';
+      $('roomTrack').add(new Option(label,i));$('roomVoteTrack').add(new Option(label,i));
+    }
   }
   for(const option of $('weather').options)$('roomWeather').add(option.cloneNode(true));
   function syncControls(){
@@ -988,6 +1061,15 @@ async function start(){
   }
   const pit=$('paddock'),replayControls=$('replayTransport');
   const previewTracks=new Map();
+  for(const [select,map] of [['roomTrack','roomCreateMap'],['roomVoteTrack','roomVoteMap']]){
+    $(select).onchange=()=>previewRoomCourse(select,map);
+  }
+  function previewRoomCourse(select,map){
+    const index=Number($(select).value);
+    if(!courses[index])return;
+    drawCoursePreview(index,$(map));
+    $(map).dataset.course=$(select).value;
+  }
   function picker(select,container,options){
     for(const [value,label,detail] of options){
       select.add(new Option(label,value));
@@ -1102,13 +1184,9 @@ async function start(){
   $('switchDirection').onclick=()=>{
     driveAction('reverse');$('pitStatus').textContent=drive.reverse?'Rに設定しました。':'前進に設定しました。';
   };
-  function previewCourse(){
-    const index=Number($('pitTrack').value);
-    for(const [list,select] of [['circuitList','pitTrack'],['conditionList','pitWeather']]){
-      for(const button of $(list).children)button.setAttribute('aria-pressed',String(button.value===$(select).value));
-    }
+  function drawCoursePreview(index,cv){
     if(!previewTracks.has(index))previewTracks.set(index,createTrack(courses[index]));
-    const course=previewTracks.get(index),cv=$('pitMap'),ctx=cv.getContext('2d');
+    const course=previewTracks.get(index),ctx=cv.getContext('2d');
     const {min,max}=course.bounds,scale=Math.min((cv.width-40)/(max.x-min.x),(cv.height-40)/(max.z-min.z));
     const point=p=>[cv.width/2+(p.x-(min.x+max.x)/2)*scale,cv.height/2+(p.z-(min.z+max.z)/2)*scale];
     ctx.clearRect(0,0,cv.width,cv.height);ctx.beginPath();
@@ -1119,6 +1197,15 @@ async function start(){
       ctx.beginPath();ctx.arc(...point(course.points[course.config.finish]),5,0,Math.PI*2);
       ctx.fillStyle='#ff6354';ctx.fill();
     }
+    return course;
+  }
+  function previewCourse(){
+    const index=Number($('pitTrack').value);
+    for(const [list,select] of [['circuitList','pitTrack'],['conditionList','pitWeather']]){
+      for(const button of $(list).children)button.setAttribute('aria-pressed',String(button.value===$(select).value));
+    }
+    const course=drawCoursePreview(index,$('pitMap'));
+    const {min,max}=course.bounds;
     const grip={sun:1,cloud:.98,damp:.85,rain:.70}[$('pitWeather').value];
     const best=ranking.matching(course.config.name,$('pitWeather').value,race.rule)[0];
     $('pitCourseStats').textContent=course.config.length.toLocaleString('ja-JP')+' m / 高低差 '+
@@ -1461,24 +1548,27 @@ async function start(){
         if(pose){referenceGhost.root.position.set(...pose.slice(0,3));referenceGhost.root.rotation.y=pose[3];}
       }
       const finishedPeers=new Set(online.roster.filter(member=>member.finish!=null).map(member=>member.id));
-      for(const [id,{car,pose,seen,dimensions,samples,relayed}] of ghosts){
+      for(const [id,remote] of ghosts){
+        const {car,pose,seen,dimensions,samples,relayed}=remote;
         const fresh=now-seen<1250;
         car.root.visible=fresh;
         if(!fresh)continue;
-        const [x,y,z,heading]=pose;
-        const [drawX,drawY,drawZ,drawHeading]=sampleRemotePose(samples,now,relayed);
+        const desiredDelay=(relayed?180:95)+Math.min(relayed?100:75,remote.jitter*2);
+        // Move the render clock gradually, so an arriving burst cannot rewind a car.
+        remote.renderDelay+=T.MathUtils.clamp(desiredDelay-remote.renderDelay,-dt*250,dt*250);
+        const [drawX,drawY,drawZ,drawHeading]=sampleRemotePose(samples,now,relayed,remote.renderDelay);
         car.root.position.set(drawX,drawY,drawZ);
         car.root.rotation.y=drawHeading;
-        if(countdown||finishedPeers.has(id))continue;
+        if(countdown||finishedPeers.has(id)||now-seen>(relayed?450:260))continue;
         const local={x:drive.x,y:drive.y,z:drive.z,heading:drive.heading,
           width:roadCar.width,height:roadCar.height,length:roadCar.length};
-        const contact=contactBetween(local,{...dimensions,x,y,z,heading});
+        const contact=contactBetween(local,{...dimensions,x:drawX,y:drawY,z:drawZ,heading:drawHeading});
         if(!contact)continue;
         drive.x-=contact.x*contact.depth*.61;
         drive.z-=contact.z*contact.depth*.61;
         const sin=Math.sin(drive.heading),cos=Math.cos(drive.heading);
-        const closing=(drive.u*sin+drive.v*cos-pose[5]*Math.sin(heading))*contact.x+
-          (drive.u*cos-drive.v*sin-pose[5]*Math.cos(heading))*contact.z;
+        const closing=(drive.u*sin+drive.v*cos-pose[5]*Math.sin(drawHeading))*contact.x+
+          (drive.u*cos-drive.v*sin-pose[5]*Math.cos(drawHeading))*contact.z;
         const push=Math.max(0,closing)*.58;
         drive.u-=push*(sin*contact.x+cos*contact.z);
         drive.v-=push*(cos*contact.x-sin*contact.z);
@@ -1536,6 +1626,7 @@ async function start(){
   await activateVehicle();
   $('error').hidden=true;
   let last=performance.now();
+  drawCoursePreview(0,$('homeMap'));
   requestAnimationFrame(paintFrame);
 }
 

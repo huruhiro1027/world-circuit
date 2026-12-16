@@ -11,8 +11,8 @@ export async function onlineRequest(path,data,signal){
 }
 
 // Draw between buffered snapshots instead of chasing the newest packet.
-export function sampleRemotePose(samples,now,relayed){
-  const time=now-(relayed?220:105);
+export function sampleRemotePose(samples,now,relayed,delay=relayed?220:105){
+  const time=now-delay;
   while(samples.length>2&&samples[1].at<=time)samples.shift();
   const a=samples[0],b=samples[1];
   if(!b||time<=a.at||b.at<=a.at)return a.pose;

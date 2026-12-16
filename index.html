@@ -15,7 +15,8 @@
 <button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
 <main id="stage">
 <section id="homeScreen" aria-labelledby="homeTitle">
-  <div class="homeInner"><div class="flag"></div><h1 id="homeTitle">WORLD<br>CIRCUIT</h1>
+  <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas></div>
+  <div class="homeInner"><div class="homeKicker"><div class="flag"></div><span>3D RACING SIMULATOR</span></div><h1 id="homeTitle">WORLD<br><em>CIRCUIT</em></h1>
     <div class="modeCards">
       <button id="homeSolo"><strong>タイムアタック</strong><span>1人で走行・毎周計測</span></button>
       <button id="homeMulti"><strong>オンライン対戦</strong><span>2〜8人・部屋コードで参加</span></button>
@@ -146,7 +147,7 @@
     <form id="roomCreate">
       <h3>部屋を作成</h3>
       <div class="grid">
-        <label>未投票時のサーキット<select id="roomTrack"></select></label><label>天候<select id="roomWeather"></select></label>
+        <label>未投票時のサーキット<select id="roomTrack"></select></label><canvas id="roomCreateMap" class="roomMap" width="400" height="155" aria-label="選択中のコースのレイアウト"></canvas><label>天候<select id="roomWeather"></select></label>
         <label>最大人数<input id="roomCapacity" type="number" min="2" max="8" value="8" required></label>
         <label>参加上限 PP<select id="roomPP"></select></label>
         <label>周回数<input id="roomLaps" type="number" min="1" max="10" value="1" required></label>
@@ -177,6 +178,7 @@
   <label>希望天候<select id="roomPlayerWeather"><option value="">選択してください</option><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
   <label>スタート方法<select id="roomStartMode"><option value="standing">スタンディング</option><option value="rolling">ローリング（80 km/h）</option></select></label></div>
   <form id="roomPPForm" hidden><label>参加上限 PP<select id="roomLobbyPP"></select></label><button id="roomApplyPP">変更</button></form>
+  <canvas id="roomVoteMap" class="roomMap" width="400" height="155" aria-label="投票するコースのレイアウト"></canvas>
   <form id="roomVote" hidden><label>コース投票<select id="roomVoteTrack"></select></label><button id="roomVoteButton">投票する</button></form>
   <p id="roomVoteResult"></p><div class="roomActions"><button id="roomGarage">ガレージ</button><button id="roomReady" class="accent">準備OK</button><button id="roomStart" class="accent" hidden>対戦開始</button></div></section>
 </dialog>
@@ -186,6 +188,15 @@
 <form id="playerForm"><label>プレイヤー追加<input id="playerName" maxlength="24" required></label><button>追加</button></form>
 <label>レギュレーション<select id="raceRegulation"></select></label></div>
 <p id="ruleDescription"></p><p id="rankingScope"></p>
+<details id="rankingAccount">
+  <summary>ランキングのログイン</summary>
+  <p>ログインキーを保存すると、別の端末でも自己ベストを引き継げます。</p>
+  <form id="rankingLogin"><label>ログインキー<input id="rankingKey" maxlength="64" autocomplete="off" spellcheck="false"></label><button>ログイン</button></form>
+  <button id="rankingCreate" type="button">ログインキーを発行</button>
+  <button id="rankingLogout" type="button" hidden>ログアウト</button>
+  <p id="rankingAccountStatus" role="status"></p>
+  <p id="rankingPersonalBest" hidden></p>
+</details>
 <label id="rankingOnlineLabel" class="check" hidden><input id="rankingOnline" type="checkbox"> オンラインランキング（自己ベスト上位30名）</label>
 <div class="rankingTable"><table><thead><tr><th>順位</th><th>名前</th><th>タイム</th><th>車種</th><th>PP</th></tr></thead><tbody id="rankingRows"></tbody></table></div>
 </dialog>

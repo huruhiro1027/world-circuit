@@ -301,3 +301,30 @@ body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
 #raceNameplates span{position:absolute;top:0;left:0;white-space:nowrap;background:#15202be6;color:white;
   padding:2px 7px;border-radius:4px;font-size:12px;font-weight:700;box-shadow:0 1px 3px #0008}
 .raceDistance{color:#d5eeff;white-space:nowrap;font-variant-numeric:tabular-nums;margin-left:5px}
+
+/* Home and course selection */
+#homeScreen {isolation:isolate;background:radial-gradient(ellipse at 78% 38%,#243e38 0%,#101d24 48%,#090f17 78%)}
+#homeScreen::before {content:"";position:absolute;inset:0;z-index:-1;opacity:.25;pointer-events:none;
+  background:repeating-linear-gradient(122deg,transparent 0 58px,#a5bcbb40 59px 60px,transparent 61px 124px);
+  mask-image:linear-gradient(120deg,transparent 10%,black)}
+.homeTrackArt {position:absolute;z-index:-1;right:0;top:50%;width:min(63%,870px);transform:translateY(-50%) rotate(-13deg);pointer-events:none;opacity:.42}
+.homeTrackArt canvas {width:100%;display:block;filter:drop-shadow(0 0 11px #cef78a) drop-shadow(0 0 36px #92eac2)}
+.homeInner {position:relative}
+.homeKicker {display:flex;align-items:center;gap:14px;color:#d5efae;font-weight:800;letter-spacing:.19em;font-size:11px}
+.homeInner h1 {font-size:clamp(54px,11vw,145px);text-shadow:0 9px 40px #080b14;line-height:.85}
+.homeInner h1 em {color:#d5efae;font-style:inherit}
+.modeCards button {min-height:84px;border:1px solid #829f8b;transition:transform .15s,background .15s;box-shadow:0 12px 24px #0005}
+.modeCards button:hover,.modeCards button:focus-visible {transform:translateY(-3px);outline:2px solid #d5efae;outline-offset:3px}
+.roomMap {width:100%;height:auto;max-height:130px;object-fit:contain;background:#0e171f;border:1px solid #445460;border-radius:6px}
+#roomCreateMap {grid-column:1/-1}
+#roomVoteMap {margin-top:10px}
+#roomDialog select {max-width:100%}
+#racePositions {max-width:min(360px,60vw)}
+#positionRows li {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:baseline;gap:7px}
+.racePositionName {overflow:hidden;text-overflow:ellipsis}
+.raceDelta,.raceDistance {white-space:nowrap;font-variant-numeric:tabular-nums}
+#rankingAccount {padding:10px;border:1px solid #485953;border-radius:6px;margin-block:10px}
+#rankingAccountStatus {overflow-wrap:anywhere;user-select:text}
+#rankingLogin {display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-bottom:8px}
+#rankingLogin[hidden] {display:none}
+@media(max-width:620px){.homeTrackArt {top:35%;width:95%;right:-20%;opacity:.27}.modeCards button {min-width:min(100%,205px)}}

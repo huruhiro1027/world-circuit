@@ -1,3 +1,4 @@
+import {rankRequest,rankingPlayer,rankingSession,rankStorage} from './rankings.js';
 import {ppRules} from '../scripts/pp.js';
 import {raceEligibility,raceRulesOK} from '../scripts/race-rules.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -32,19 +33,18 @@ export default {
     const url=new URL(request.url),path=url.pathname;
     if(!path.startsWith('/api/'))return env.ASSETS.fetch(request);
     if(path==='/api/status'&&request.method==='GET')return json({online:true,rooms:true});
+    if(path==='/api/ranking-session'&&request.method==='GET')return rankingSession(request);
     if(path==='/api/rankings'&&request.method==='GET'){
       const course=Number(url.searchParams.get('course')),weather=url.searchParams.get('weather'),rule=url.searchParams.get('rule');
       if(!url.searchParams.has('course')||!rankingCourseOK(course)||!conditions.includes(weather)||!rules.includes(rule))return invalid();
-      const {results}=await env.RANKINGS.prepare(
-        'SELECT name, car, ms, pp FROM best_laps WHERE course=? AND weather=? AND rule=? ORDER BY ms, updated_at, player LIMIT 30'
-      ).bind(course,weather,rule).all();
-      return json({results});
+      return rankRequest(env,{course,weather,rule},null,await rankingPlayer(request));
     }
     if(request.method!=='POST')return invalid('未対応の操作です。',405);
     if(request.headers.get('Origin')&&request.headers.get('Origin')!==url.origin)return invalid('オリジンが異なります。',403);
     let input;
     try{input=await bodyOf(request);}catch{return invalid();}
     if(!input||typeof input!=='object')return invalid();
+    if(path==='/api/ranking-session')return rankingSession(request,input);
     if(path==='/api/room'){
       const {code,ticket,action,signal,to,settings,car}=input;
       if(typeof code!=='string'||!/^[A-HJ-NP-Z2-9]{6}$/.test(code)||
@@ -70,15 +70,12 @@ export default {
     const {course,weather,rule}=input;
     if(!rankingCourseOK(course)||!conditions.includes(weather)||!rules.includes(rule))return invalid();
     if(path==='/api/rankings'){
-      const {player,name,car,ms,pp}=input;
+      const {player,name,car,ms,pp,account}=input;
       if(!Number.isInteger(pp)||pp<0||pp>3000||pp>(ppRules[rule]??Infinity))return invalid();
-      if((typeof player!=='string'||!uuid.test(player))||!safeText(name,32)||!safeText(car,90)||!Number.isInteger(ms)||ms<5000||ms>3600000)return invalid();
-      await env.RANKINGS.prepare(`INSERT INTO best_laps(course,weather,rule,player,name,car,ms,updated_at,pp)
-        VALUES(?,?,?,?,?,?,?,unixepoch(),?)
-        ON CONFLICT(course,weather,rule,player) DO UPDATE SET name=excluded.name,car=excluded.car,
-        ms=excluded.ms,pp=excluded.pp,updated_at=excluded.updated_at WHERE excluded.ms<best_laps.ms`)
-        .bind(course,weather,rule,player,name.trim(),car.trim(),ms,pp).run();
-      return json({saved:true});
+      if(!safeText(name,32)||!safeText(car,90)||!Number.isInteger(ms)||ms<5000||ms>3600000)return invalid();
+      const identity=account?await rankingPlayer(request):player;
+      if(account?identity!==account:typeof player!=='string'||!uuid.test(player))return invalid('ログイン状態を確認してください。',401);
+      return rankRequest(env,{course,weather,rule},{player:identity,name:name.trim(),car:car.trim(),ms,pp},identity);
     }
     return invalid('見つかりません。',404);
   }
@@ -87,6 +84,7 @@ export default {
 export class Matchmaker {
   constructor(ctx){this.storage=ctx.storage;}
   async fetch(request){
+    if(new URL(request.url).pathname==='/ranking')return rankStorage(this.storage.sql,request);
     const input=await request.json();
     const {ticket,action,signal,to,settings,car,name}=input;
     return this.storage.transaction(async tx=>{
