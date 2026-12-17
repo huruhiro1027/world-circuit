@@ -347,3 +347,15 @@ body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
 #roomVoteTracks canvas{display:block;width:100%;height:auto;background:#111d25;border-radius:4px}
 #roomVoteTracks button[aria-pressed=true]{border-color:#dcf777;color:#dcf777}
 @media(prefers-reduced-motion:reduce){.homeTrackMotion{display:none}#homeScreen::after,#roomStart.hostReady{animation:none}}
+
+#cockpitOverlay{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+#mirrorFrame{position:absolute;left:50%;top:12px;transform:translateX(-50%);width:min(46vw,385px);height:clamp(42px,8vw,101px);
+  border:5px solid #141c24;border-radius:10px;box-shadow:0 4px 14px #000b}
+.cockpitDash{position:absolute;bottom:0;left:-7%;width:114%;height:clamp(74px,18vh,190px);
+  background:linear-gradient(173deg,#485057 0%,#1c232a 12%,#080c12 59%);
+  clip-path:polygon(0 19%,22% 11%,38% 0,62% 0,78% 11%,100% 19%,100% 100%,0 100%);box-shadow:0 -3px 8px #0007}
+#lightStatus{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);padding:4px 9px;
+  border-radius:4px;background:#131e2ae8;color:#c8e7ff;font-size:12px;pointer-events:none}
+#cockpitOverlay:not([hidden])+#lightStatus{top:calc(clamp(42px,8vw,101px) + 23px)}
+#headlights[aria-pressed=true]{border-color:#b7d5ef;color:#d6efff}
+#passing,#headlights{touch-action:none}

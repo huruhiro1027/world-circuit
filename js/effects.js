@@ -2,6 +2,7 @@ import * as T from 'three';
 import {rng} from './track.js';
 
 export const conditions={
+  night:{label:'NIGHT / DRY',sky:3,sun:.075,ambient:.25,fog:0x0b1324,density:.00122},
   sun:{label:'DRY',sky:0,sun:3.8,ambient:1.22,fog:0xc1c9c9,density:.00148},
   cloud:{label:'DRY / OVERCAST',sky:1,sun:1.35,ambient:1.62,fog:0xa1abb6,density:.00185},
   damp:{label:'DAMP',sky:1,sun:1.06,ambient:1.43,fog:0x94a5b3,density:.0026},
@@ -34,12 +35,19 @@ function makeSky() {
         vec3 horizon=vec3(.85,.84,.79),zenith=vec3(.035,.22,.64);
         if(weather==1){horizon=vec3(.59,.65,.73);zenith=vec3(.37,.44,.55);}
         if(weather==2){horizon=vec3(.40,.49,.61);zenith=vec3(.16,.21,.30);}
+        if(weather==3){horizon=vec3(.035,.057,.102);zenith=vec3(.004,.012,.028);}
         vec3 color=mix(horizon,zenith,smoothstep(0.,.89,up));
         vec2 p=d.xz/(up+.23)*2.55;
         float n=noise(p)*.53+noise(p*2.0+2.)*.26+noise(p*4.1)*.14+noise(p*8.7)*.07;
         float c=smoothstep(weather==0?.58:.29,weather==0?.77:.71,n)*smoothstep(.015,.23,up);
         vec3 cloud=weather==0?vec3(.91,.97,1.):weather==1?vec3(.65,.69,.76):vec3(.25,.29,.37);
-        color=mix(color,cloud,c);
+        if(weather!=3)color=mix(color,cloud,c);
+        if(weather==3){
+          float moon=max(0.,dot(d,normalize(vec3(.38,.44,-.81))));
+          color+=vec3(.63,.77,1.)*(smoothstep(.99975,.99994,moon)*.68+.072*pow(moon,84.));
+          vec2 star=d.xz/(up+.5)*175.;
+          color+=vec3(.55,.69,.85)*step(.994,rand(floor(star)))*(1.-smoothstep(.08,.24,length(fract(star)-.5)))*smoothstep(.08,.5,up);
+        }
         if(weather==0)color+=vec3(1.,.77,.44)*(.22*pow(s,12.)+2.6*pow(s,560.));
         color=mix(color,horizon,smoothstep(.02,.45,-d.y));
         gl_FragColor=vec4(color,1.);

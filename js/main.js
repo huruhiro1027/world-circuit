@@ -1,3 +1,4 @@
+import {createDrivingView,lamps} from './driving-view.js';
 import {recordVideo} from '../scripts/video.js';
 import {performancePoints,ppProfile,ppLimits,ppRules,suggestTune} from '../scripts/pp.js';
 import {buildAIGhost,ghostPose,loadGhosts} from '../scripts/ghost.js';
@@ -46,6 +47,20 @@ async function start(){
   renderer.domElement.tabIndex=-1;
   $('viewport').append(renderer.domElement);
   const world=new T.Scene(),garageScene=new T.Scene();
+  const drivingView=createDrivingView(world);
+  const cameraNames=['CHASE','FAR CHASE','BONNET','COCKPIT'];
+  let headlights=false,floodFog=false,pointerPassing=false;
+  const cockpitOverlay=$('cockpitOverlay');
+  function toggleHeadlights(){
+    headlights=!headlights;
+    $('headlights').setAttribute('aria-pressed',String(headlights));
+  }
+  $('headlights').onclick=e=>{toggleHeadlights();e.currentTarget.blur();};
+  $('passing').onpointerdown=e=>{
+    e.currentTarget.setPointerCapture(e.pointerId);pointerPassing=true;e.preventDefault();
+  };
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])$('passing').addEventListener(event,()=>{pointerPassing=false;});
+  addEventListener('blur',()=>{pointerPassing=false;});
   const camera=new T.PerspectiveCamera(64,1,.07,2100);
   const garageCam=new T.PerspectiveCamera(40,1,.05,80);
   const environment=makeWeatherEnvironments(renderer);
@@ -568,7 +583,7 @@ async function start(){
     $('racePlayer').value=race.player;
     $('raceRegulation').value=race.rule;
     $('ruleDescription').textContent=regulations[race.rule].rule+'。縁石・緑の路肩は走行可。車体中心が舗装端から2 m超の状態が0.55秒続くか、3.5 mを超えるとラップ無効。';
-    $('rankingScope').textContent=track.config.name+' / '+({sun:'晴れ',cloud:'曇り',damp:'小雨',rain:'雨'}[weather]);
+    $('rankingScope').textContent=track.config.name+' / '+(weather==='night'?'夜（ドライ）':({sun:'晴れ',cloud:'曇り',damp:'小雨',rain:'雨'}[weather]));
     const view=++rankingView;
     $('rankingPersonalBest').hidden=true;
     if(service&&$('rankingOnline').checked&&!track.config.straight){
@@ -633,7 +648,7 @@ async function start(){
   $('keySettings').onclick=()=>{keys.clear();controls.open();};
   const pressed=action=>[...keys].some(code=>controls.action(code)===action);
   function showBindings(){
-    for(const [button,action] of [['camera','camera'],['rear','rear'],['reset','restart'],['garageToggle','garage'],['sound','sound']]){
+    for(const [button,action] of [['camera','camera'],['headlights','headlights'],['passing','passing'],['rear','rear'],['reset','restart'],['garageToggle','garage'],['sound','sound']]){
       $(button).querySelector('kbd').textContent=controls.primary(action);
     }
     const shift=carSpec?.transmission==='MT'?'　シフト '+controls.labels('down')+' ↓ / '+controls.labels('up')+' ↑':'';
@@ -705,21 +720,21 @@ async function start(){
   }
   function changeWeather(name,keepRace=false){
     if(name!==weather&&drive){if(!keepRace&&online.active)online.stop('天候変更で対戦を終了しました。');restart();}
-    if(name!==weather)sun.shadow.needsUpdate=true;
+    if(name!==weather){sun.shadow.needsUpdate=true;if(name==='night'&&!headlights)toggleHeadlights();}
     weather=name;wet=name==='rain'?1:name==='damp'?.48:name==='cloud'?.04:0;raceStatus();
     const c=conditions[name];
     sun.intensity=c.sun;hemi.intensity=c.ambient;
     world.background=environment[name].background.texture;
     world.environment=environment[name].reflection.texture;
-    world.environmentIntensity=wet?.83:.79;
+    world.environmentIntensity=name==='night'?.33:wet?.83:.79;
     world.fog=new T.FogExp2(c.fog,c.density);
     $('surface').textContent=c.label;refreshGhost();
   }
   function changeCamera(){
     if(lookingBack)rearView(false);
-    cameraMode=(cameraMode+1)%3;
+    cameraMode=(cameraMode+1)%cameraNames.length;
     cameraReady=false;
-    $('cameraName').textContent=['CHASE','FAR CHASE','BONNET'][cameraMode];
+    $('cameraName').textContent=cameraNames[cameraMode];
   }
   function restart(){
     if($('rear').ariaPressed==='true')rearView(false);
@@ -903,7 +918,7 @@ async function start(){
   function rearView(on){
     lookingBack=on;cameraReady=false;
     $('rear').setAttribute('aria-pressed',String(on));
-    $('cameraName').textContent=on?'REAR':['CHASE','FAR CHASE','BONNET'][cameraMode];
+    $('cameraName').textContent=on?'REAR':cameraNames[cameraMode];
   }
   const rearButton=$('rear');
   rearButton.style.touchAction='none';
@@ -963,7 +978,8 @@ async function start(){
     if(e.target.tagName==='BUTTON'&&e.code==='Space')return;
     if(action==='garage'&&!e.repeat){e.preventDefault();setGarage($('garage').hidden);return;}
     if(!$('garage').hidden){if(e.code==='Escape')setGarage(false);return;}
-    if(inputMode!=='keyboard'||!action||e.altKey||e.metaKey||e.ctrlKey&&e.code!=='ControlLeft'&&e.code!=='ControlRight')return;
+    if(e.code==='KeyO'&&!e.repeat&&!e.altKey&&!e.metaKey&&!e.ctrlKey){floodFog=!floodFog;e.preventDefault();}
+    if(inputMode!=='keyboard'&&!['headlights','passing'].includes(action)||!action||e.altKey||e.metaKey||e.ctrlKey&&e.code!=='ControlLeft'&&e.code!=='ControlRight')return;
     e.preventDefault();
     keys.add(e.code);
     if(e.repeat)return;
@@ -971,6 +987,7 @@ async function start(){
   });
   function driveAction(action){
     if(action==='camera')changeCamera();
+    if(action==='headlights')toggleHeadlights();
     if(document.body.classList.contains('online-racing')&&action==='restart')return;
     if(action==='restart'){if(online.active)online.stop('再スタートで対戦を終了しました。');restart();}
     if(action==='reverse'&&Math.hypot(drive.u,drive.v)<.4){
@@ -1054,6 +1071,11 @@ async function start(){
       eye.set(x-distance*dx,y+1.35,z-distance*dz);
       target.set(x-25*dx,y+.95-25*slope,z-25*dz);
       camera.up.copy(axisY);
+    }else if(cameraMode===3){
+      eye.set(.24,Math.max(.9,roadCar.height*.83),roadCar.length*.06);
+      eye.applyQuaternion(roadCar.root.quaternion).add(roadCar.root.position);
+      target.set(0,-.23,24).applyQuaternion(roadCar.root.quaternion).add(eye);
+      camera.up.set(0,1,0).applyQuaternion(roadCar.root.quaternion);
     }else if(cameraMode===2){
       eye.set(...roadCar.eye);
       eye.y+=tune.ride/1000-roadCar.attitude.position.y;
@@ -1072,7 +1094,7 @@ async function start(){
       target.set(x+Math.sin(yaw)*(cameraMode===0?7.2:12),y+.67,z+Math.cos(yaw)*(cameraMode===0?7.2:12));
       camera.up.copy(axisY);
     }
-    if(!cameraReady||lookingBack||cameraMode===2)camera.position.copy(eye);
+    if(!cameraReady||lookingBack||cameraMode>=2)camera.position.copy(eye);
     else camera.position.lerp(eye,1-Math.exp(-11*dt));
     camera.lookAt(target);
     cameraReady=true;
@@ -1272,7 +1294,7 @@ async function start(){
     }
     const course=drawCoursePreview(index,$('pitMap'));
     const {min,max}=course.bounds;
-    const grip={sun:1,cloud:.98,damp:.85,rain:.70}[$('pitWeather').value];
+    const grip={sun:1,cloud:.98,damp:.85,rain:.70,night:1}[$('pitWeather').value];
     const best=ranking.matching(course.config.recordKey??course.config.name,$('pitWeather').value,race.rule)[0];
     $('pitCourseStats').textContent=course.config.length.toLocaleString('ja-JP')+' m / 高低差 '+
       (max.y-min.y).toFixed(1)+' m / グリップ目安 '+grip.toFixed(2)+(best?' / ベスト '+formatLap(best.ms):'');
@@ -1407,7 +1429,7 @@ async function start(){
     changeWeather(previous.weather);
     ({tune,source,sourceLabel,drive,lapContext,cameraMode}=previous);
     rebuildCar(false);
-    $('cameraName').textContent=['CHASE','FAR CHASE','BONNET'][cameraMode];
+    $('cameraName').textContent=cameraNames[cameraMode];
     playback=null;setGarage(previous.garage);showTouch();$('replayPedalsStatus').hidden=true;refreshGhost();
     document.querySelector('body > header').inert=false;
     replayControls.hidden=true;
@@ -1432,6 +1454,8 @@ async function start(){
     $('replayPedalsStatus').textContent=pedals.recorded?'GAS '+Math.round(pedals.throttle*100)+'% / BRK '+Math.round(pedals.brake*100)+'%':'このリプレイはペダルログなし';
     showPedals(pedals.throttle,pedals.brake);
     if(referenceGhost)referenceGhost.root.visible=false;
+    const flags=pedals.lights??((pedals.brake>.05?lamps.brake:0)|(weather==='night'?lamps.head:0));
+    roadCar.setLights(flags);drivingView.illuminate(roadCar,flags);
     cameraMode=0;
     drivingPose(playback.paused?0:dt);
     const trackside=$('replayCamera').value==='tv';
@@ -1483,6 +1507,7 @@ async function start(){
       }
     }
     const isGarage=!$('garage').hidden;
+    if(blocked||isGarage){cockpitOverlay.hidden=true;$('lightStatus').hidden=true;}
     if(blocked||isGarage||document.hidden)rearPointer=null;
     const rearHeld=!blocked&&!isGarage&&!document.hidden&&
       (rearPointer!==null||pad.rearHeld===true||(inputMode==='keyboard'&&pressed('rear')));
@@ -1569,7 +1594,9 @@ async function start(){
         const sections=drive.timing?drive.progress+t:i+t-start-(track.config.stage||i<track.n/2?0:track.n);
         progress+=Math.max(-1,Math.min(1,sections/count));
       }
-      const countdown=online.tick(now,drive,progress);
+      const flags=(headlights?lamps.head:0)|((pressed('passing')||pointerPassing)?lamps.passing:0)|
+        (input.brake>.05?lamps.brake:0)|(floodFog?lamps.fog:0);
+      const countdown=online.tick(now,drive,progress,flags);
       accumulator=countdown?0:accumulator+dt;
       if(countdown)rememberPose();
       while(accumulator>=1/120){
@@ -1585,7 +1612,7 @@ async function start(){
         }
         if(Math.abs(drive.u)>.05||Math.abs(drive.v)>.05||drive.timing)
           replays.capture(1/120,drive,input,()=>({
-            route:routeIndex,weather,tune:structuredClone(tune),layoutVersion:track.config.layoutVersion??1}),carSpec.siren?Boolean(tune.sirenOn):undefined);
+            route:routeIndex,weather,tune:structuredClone(tune),layoutVersion:track.config.layoutVersion??1}),carSpec.siren?Boolean(tune.sirenOn):undefined,flags);
         if(!online.active&&drive.timing){
           if(!started)lapReplay.reset();
           lapReplay.capture(1/120,drive,input);
@@ -1623,6 +1650,7 @@ async function start(){
         const {car,pose,seen,dimensions,samples,relayed}=remote;
         const fresh=now-seen<1250;
         car.root.visible=fresh;
+        if(fresh)car.setLights(pose[7]??(weather==='night'?lamps.head:0));
         if(!fresh)continue;
         const desiredDelay=(relayed?180:95)+Math.min(relayed?100:75,remote.jitter*2);
         // Move the render clock gradually, so an arriving burst cannot rewind a car.
@@ -1658,14 +1686,29 @@ async function start(){
       }
       camera.updateMatrixWorld();
       showNameplate(selfLabel,roadCar.root.position,roadCar.height,
-        Boolean(inRace&&selfId&&localName&&!watching&&cameraMode!==2&&!lookingBack));
+        Boolean(inRace&&selfId&&localName&&!watching&&cameraMode<2&&!lookingBack));
       for(const {car,label,dimensions} of ghosts.values()){
         showNameplate(label,car.root.position,dimensions.height,Boolean(inRace&&car.root.visible));
       }
       effects.step(dt,drive,roadCar,wet>=.4);
       effects.frame(camera,dt,wet>=.4,renderer.getPixelRatio());
+      const inside=cameraMode===3&&!lookingBack&&!watchingCar;
+      cockpitOverlay.hidden=!inside;
+      const lightStatus=$('lightStatus');
+      const lightText=[flags&lamps.head?'ライト':null,flags&lamps.passing?'パッシング':null,flags&lamps.fog?'爆光フォグ':null].filter(Boolean).join(' · ');
+      if(lightStatus.textContent!==lightText)lightStatus.textContent=lightText;
+      lightStatus.hidden=!lightText;
+      roadCar.setLights(flags);drivingView.illuminate(roadCar,flags);
       renderer.setViewport(0,0,viewport.width,viewport.height);
-      renderer.render(world,camera);
+      const visible=roadCar.root.visible;
+      if(inside)roadCar.root.visible=false;
+      try{
+        renderer.render(world,camera);
+        if(inside){
+          const frame=$('mirrorFrame'),width=frame.clientWidth,height=frame.clientHeight;
+          drivingView.mirror(renderer,roadCar,{x:(viewport.width-width)/2,y:viewport.height-frame.offsetTop-frame.clientTop-height,width,height},now);
+        }
+      }finally{roadCar.root.visible=visible;}
       drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral);
       if(now>=nextHud){
         nextHud=now+1000/30;

@@ -71,11 +71,12 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
       if(session!==s||!s.running||s.room.members.find(p=>p.id===peer.member.id)?.dnf||typeof e.data!=='string'||e.data.length>260)return;
       try{
         const p=JSON.parse(e.data);
+        if(Number.isInteger(p?.lights)&&p.lights>=0&&p.lights<=15){peer.lights=p.lights;return;}
         if(!Array.isArray(p)||p.length!==7||!p.every(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<100000))return;
         if(p[6]<=peer.sequence)return;
         peer.sequence=p[6];
         s.progress[peer.member.id]=Math.max(-1,Math.min(s.settings.laps,p[4]));
-        opponent(peer.member,p,performance.now(),false);
+        opponent(peer.member,[...p,peer.lights],performance.now(),false);
       }catch{}
     };
   }
@@ -205,7 +206,7 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
       if(!s)return;
       try{await request(s,'start');}catch(error){if(session===s)status(error.message);}
     },
-    tick(now,drive,progress){
+    tick(now,drive,progress,lights=0){
       const s=session;
       if(!s?.start||s.phase==='done')return s?.phase==='done';
       if(now<s.start){
@@ -219,9 +220,16 @@ export function createOnlineRace({status,update,started,opponent,left,returned})
         s.lastSend=Math.max(s.lastSend+50,now+25);
         s.localPose=[drive.x,drive.y,drive.z,drive.heading,progress,drive.u,++s.sequence];
         const payload=JSON.stringify(s.localPose);
-        for(const {channel} of s.peers.values()){
+        if(s.transport==='relay')s.localPose.push(lights);
+        for(const peer of s.peers.values()){
+          const {channel}=peer;
           if(channel?.readyState==='open'&&channel.bufferedAmount<2048){
-            try{channel.send(payload);}catch{/* The channel may close between checking and sending. */}
+            try{
+              if(peer.sentLights!==lights||now-(peer.lightSentAt??0)>500){
+                channel.send(JSON.stringify({lights}));peer.sentLights=lights;peer.lightSentAt=now;
+              }
+              channel.send(payload);
+            }catch{/* The channel may close between checking and sending. */}
           }
         }
         const own=s.room.members.find(p=>p.id===s.room.self);

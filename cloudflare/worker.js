@@ -2,9 +2,9 @@ import {rankRequest,rankingPlayer,rankingSession,rankStorage} from './rankings.j
 import {ppRules} from '../scripts/pp.js';
 import {raceEligibility,raceRulesOK} from '../scripts/race-rules.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const validPose=pose=>Array.isArray(pose)&&pose.length===7&&
+const validPose=pose=>Array.isArray(pose)&&(pose.length===7||pose.length===8&&Number.isInteger(pose[7])&&pose[7]>=0&&pose[7]<=15)&&
   pose.every(value=>Number.isFinite(value)&&Math.abs(value)<100000)&&Number.isInteger(pose[6])&&pose[6]>0;
-const conditions=['sun','cloud','damp','rain'];
+const conditions=['sun','cloud','damp','rain','night'];
 const startModes=['standing','rolling'];
 const rules=['open',...Object.keys(ppRules)];
 const courseOK=n=>Number.isInteger(n)&&n>=0&&n<=34&&n!==29;

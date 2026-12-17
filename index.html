@@ -11,8 +11,8 @@
 </head>
 <body>
 <header><div class="brand"><span class="flag"></span><div><strong>WORLD CIRCUIT</strong><small>3D TIME TRIAL</small></div></div><div class="toolbar"><button id="homeBack">ホーム</button><button id="openPaddock" class="accent">ピットメニュー</button><button id="onlineMatch" hidden>オンライン対戦</button><button id="openRanking">ランキング</button><button id="keySettings">操作設定</button><button id="sirenDrive" type="button" hidden>サイレン OFF</button><button id="sound"><span>音声を有効化</span> <kbd>M</kbd></button>
-<label>サーキット<select id="track"></select></label><label>天候<select id="weather"><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
-<button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
+<label>サーキット<select id="track"></select></label><label>天候<select id="weather"><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option><option value="night">夜（ドライ）</option></select></label>
+<button id="headlights" aria-pressed="false">ライト <kbd>H</kbd></button><button id="passing" title="押している間だけ点灯">パッシング <kbd>P</kbd></button><button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
 <main id="stage">
 <section id="homeScreen" aria-labelledby="homeTitle">
   <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas><svg class="homeTrackMotion" viewBox="0 0 640 500"><circle r="5" fill="#f3ffdc"><animateMotion id="homeTrackLap" dur="8s" repeatCount="indefinite"/></circle></svg></div>
@@ -24,6 +24,8 @@
   </div>
 </section>
 <div id="viewport"></div>
+<div id="cockpitOverlay" hidden aria-hidden="true"><div id="mirrorFrame"></div><div class="cockpitDash"></div></div>
+<div id="lightStatus" role="status" hidden></div>
 <div id="raceNameplates" aria-hidden="true"></div>
 <div id="replayTransport" hidden>
   <button id="pauseReplay">一時停止</button>
@@ -175,7 +177,7 @@
   </div>
   <section id="roomLobby" hidden><p id="roomSummary"></p><ol id="roomRoster"></ol>
   <div class="grid"><label>対戦プレイヤー名<input id="roomPlayerName" maxlength="32" placeholder="プレイヤー名"></label>
-  <label>希望天候<select id="roomPlayerWeather"><option value="">選択してください</option><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label>
+  <label>希望天候<select id="roomPlayerWeather"><option value="">選択してください</option><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option><option value="night">夜（ドライ）</option></select></label>
   <label>スタート方法<select id="roomStartMode"><option value="standing">スタンディング</option><option value="rolling">ローリング（80 km/h）</option></select></label></div>
   <form id="roomPPForm" hidden><label>参加上限 PP<select id="roomLobbyPP"></select></label><button id="roomApplyPP">変更</button></form>
   <details id="roomVote" hidden>

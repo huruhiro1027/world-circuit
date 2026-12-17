@@ -467,7 +467,26 @@ export function makeCar(v,tune,imported=null) {
       ember.material.opacity=(1-age)**1.4*(.42+.56*strength)*(1-t*.4);
     }
   }
-  return {root,attitude,pose,puff,wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){
+  const lampGeometry=new T.BoxGeometry(width*.12,.058,.028);
+  ownedGeometry.add(lampGeometry);
+  const lampMaterials=[0xe0efff,0xff2421,0xbdedff].map(color=>{
+    const material=new T.MeshBasicMaterial({color,toneMapped:false});
+    ownedMaterials.add(material);return material;
+  });
+  const makeLamps=(material,y,z,span)=>[-1,1].map(sign=>{
+    const light=new T.Mesh(lampGeometry,material);
+    light.position.set(sign*width*span,y,z);
+    light.visible=false;root.add(light);return light;
+  });
+  const headlights=makeLamps(lampMaterials[0],Math.min(.62,roof*.47),length*.503,.35);
+  const brakes=makeLamps(lampMaterials[1],Math.min(.67,roof*.49),-length*.503,.36);
+  const fogLights=makeLamps(lampMaterials[2],Math.min(.31,roof*.26),length*.504,.32);
+  function setLights(flags){
+    for(const lamp of headlights)lamp.visible=Boolean(flags&3);
+    for(const lamp of brakes)lamp.visible=Boolean(flags&4);
+    for(const lamp of fogLights)lamp.visible=Boolean(flags&8);
+  }
+  return {root,attitude,pose,puff,setLights,wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){
     ownedMaterials.forEach(material=>material.dispose());
     ownedGeometry.forEach(geometry=>geometry.dispose());
   }};
