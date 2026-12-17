@@ -361,3 +361,8 @@ body:has(#garage:not([hidden])) #rear:not([data-position=bar]){display:none}
 #passing,#headlights{touch-action:none}
 
 #stage:has(#cockpitOverlay:not([hidden])) #raceHud{z-index:2}
+
+.online-racing .toolbar label:has(#timeOfDay){display:none}
+.lampSetup{grid-column:1/-1;padding:8px;border:1px solid #3a4a54;border-radius:6px}
+.lampSetup>label{display:flex;justify-content:space-between;gap:8px;margin-top:7px}
+.lampSetup input[type=number]{width:74px}

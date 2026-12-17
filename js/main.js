@@ -1,3 +1,4 @@
+import {conditionKey,splitCondition,conditionName} from '../scripts/conditions.js';
 import {createDrivingView,lamps} from './driving-view.js';
 import {recordVideo} from '../scripts/video.js';
 import {performancePoints,ppProfile,ppLimits,ppRules,suggestTune} from '../scripts/pp.js';
@@ -93,6 +94,7 @@ async function start(){
   contactShadow.rotation.x=-Math.PI/2;
   contactShadow.position.y=.008;
   const effects=new TrackEffects(world);
+  effects.puffMesh.layers.set(1);camera.layers.enable(1);
   prepareGarage(garageScene,renderer);
 
   let track,trackScene,drive,roadCar,displayCar,cameraMode=0,carSpec;
@@ -224,7 +226,7 @@ async function start(){
     const ready=$('roomReady').dataset.prepared==='true';
     $('roomReady').disabled=lobbyBusy;
     $('roomStart').disabled=lobbyBusy||!hostCanStart;
-    $('roomPlayerName').disabled=ready;$('roomPlayerWeather').disabled=ready;$('roomStartMode').disabled=ready;
+    $('roomPlayerName').disabled=ready;$('roomPlayerWeather').disabled=ready;$('roomPlayerTime').disabled=ready;$('roomStartMode').disabled=ready;
   }
   function lockRaceControls(locked){document.body.classList.toggle('online-racing',locked);}
   const online=createOnlineRace({
@@ -239,7 +241,7 @@ async function start(){
       $('roomChoices').hidden=true;$('roomLobby').hidden=false;
       const rules=settings.rules;
       $('roomSummary').textContent='部屋コード '+online.code+' · '+members.length+' / '+settings.capacity+'人 · '+courses[settings.course].name+
-        ' · '+conditions[settings.weather].label+' · '+(courses[settings.course].stage?'片道1本':settings.laps+'周')+' · 上限 '+(rules.maxPP?rules.maxPP+' PP':'なし')+' · 規定'+(rules.enabled?
+        ' · '+conditionName(settings.weather)+' · '+(courses[settings.course].stage?'片道1本':settings.laps+'周')+' · 上限 '+(rules.maxPP?rules.maxPP+' PP':'なし')+' · 規定'+(rules.enabled?
           'あり / 車重 '+(rules.minWeight||'自由')+' / 速度 '+(rules.maxSpeed||'自由')+
           ' / '+rules.drive+' / '+rules.tires.join(', ')+' / アシスト '+(rules.noAssists?'禁止':'自由')+
           ' / 脱輪 '+(rules.trackLimits?'判定あり':'自由'):'なし');
@@ -318,7 +320,7 @@ async function start(){
       lockRaceControls(true);
       if(settings.course!==routeIndex)changeCourse(settings.course,true);
       if(settings.weather!==weather)changeWeather(settings.weather,true);
-      $('track').value=routeIndex;$('weather').value=weather;
+      $('track').value=routeIndex;
       restart();completedLaps=0;progressHistory.clear();
       $('spectatorStatus').hidden=true;
       const rolling=settings.startMode==='rolling';
@@ -338,6 +340,7 @@ async function start(){
         const appearance=defaults(cars.indexOf(data));
         if(/^#[0-9a-f]{6}$/i.test(member.car.paint))appearance.paint=member.car.paint;
         if(wheelStyles.includes(member.car.wheels))appearance.wheels=member.car.wheels;
+        for(const field of ['brakeShape','brakeX','brakeY','brakeZ','fogColor'])appearance[field]=member.car[field];
         const {width,length,height}=member.car;
         const build=asset=>{
           const car=makeCar(data,appearance,asset);
@@ -449,7 +452,8 @@ async function start(){
     if(!$('garage').hidden)setGarage(false);
     $('roomTrack').value=track.config.straight?'0':String(routeIndex);
     previewRoomCourse('roomTrack','roomCreateMap');
-    $('roomWeather').value=weather;
+    const initial=splitCondition(weather);
+    $('roomWeather').value=initial.weather;$('roomTime').value=initial.time;
     $('roomStatus').textContent=connectionMessage;
     if(!service)void checkOnline();
     roomDialog.showModal();
@@ -457,7 +461,7 @@ async function start(){
   const currentProfile=()=>({
     name:race.players.find(p=>p.id===race.player)?.name.slice(0,32)||'プレイヤー',
     car:{...ppProfile(carSpec,tune),model:tune.index,assetId:carSpec.id,width:roadCar.width,height:roadCar.height,length:roadCar.length,
-      paint:tune.paint,wheels:tune.wheels,tire:tune.tires,drive:carSpec.drive,assists:tune.abs||tune.tcs||tune.assist!=='off'}
+      paint:tune.paint,wheels:tune.wheels,brakeShape:tune.brakeShape,brakeX:tune.brakeX,brakeY:tune.brakeY,brakeZ:tune.brakeZ,fogColor:tune.fogColor,tire:tune.tires,drive:carSpec.drive,assists:tune.abs||tune.tcs||tune.assist!=='off'}
   });
   const roomSubmit=(code,settings)=>{
     if(!service){
@@ -481,7 +485,7 @@ async function start(){
     const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>alphabet[n%alphabet.length]).join('');
     const tires=[...document.querySelectorAll('#roomTires input:checked')].map(input=>input.value);
     if(!tires.length){$('roomStatus').textContent='タイヤを1種類以上選んでください。';return;}
-    roomSubmit(code,{course:Number($('roomTrack').value),weather:$('roomWeather').value,
+    roomSubmit(code,{course:Number($('roomTrack').value),weather:conditionKey($('roomWeather').value,$('roomTime').value),
       capacity:Number($('roomCapacity').value),laps:Number($('roomLaps').value),
       rules:{enabled:$('roomRules').checked,maxPP:Number($('roomPP').value),minWeight:Number($('roomWeight').value),
         maxSpeed:Number($('roomSpeed').value),drive:$('roomDrive').value,tires,
@@ -540,7 +544,7 @@ async function start(){
       const issue=raceEligibility(online.settings.rules,car);
       if(issue){$('roomStatus').textContent=issue;return;}
     }
-    if(await online.prepare(car,$('roomPlayerName').value.trim(),$('roomPlayerWeather').value,$('roomStartMode').value))$('roomStatus').textContent=prepared?'準備を取り消しました。':'準備OKです。全員が揃うまでお待ちください。';
+    if(await online.prepare(car,$('roomPlayerName').value.trim(),conditionKey($('roomPlayerWeather').value,$('roomPlayerTime').value),$('roomStartMode').value))$('roomStatus').textContent=prepared?'準備を取り消しました。':'準備OKです。全員が揃うまでお待ちください。';
   });
   $('roomGarage').onclick=()=>void lobbyAction(async()=>{
     if(!await online.prepare()||!roomDialog.open)return;
@@ -583,7 +587,7 @@ async function start(){
     $('racePlayer').value=race.player;
     $('raceRegulation').value=race.rule;
     $('ruleDescription').textContent=regulations[race.rule].rule+'。縁石・緑の路肩は走行可。車体中心が舗装端から2 m超の状態が0.55秒続くか、3.5 mを超えるとラップ無効。';
-    $('rankingScope').textContent=track.config.name+' / '+(weather==='night'?'夜（ドライ）':({sun:'晴れ',cloud:'曇り',damp:'小雨',rain:'雨'}[weather]));
+    $('rankingScope').textContent=track.config.name+' / '+conditionName(weather);
     const view=++rankingView;
     $('rankingPersonalBest').hidden=true;
     if(service&&$('rankingOnline').checked&&!track.config.straight){
@@ -718,17 +722,26 @@ async function start(){
     $('trackLength').textContent=(track.config.length/1000).toFixed(3)+' km';
     cameraReady=false;refreshGhost();
   }
+  function surfaceLabel(){
+    const selected=splitCondition(weather);
+    return (selected.time==='night'?'NIGHT / ':'')+conditions[selected.weather].label;
+  }
   function changeWeather(name,keepRace=false){
     if(name!==weather&&drive){if(!keepRace&&online.active)online.stop('天候変更で対戦を終了しました。');restart();}
-    if(name!==weather){sun.shadow.needsUpdate=true;if(name==='night'&&!headlights)toggleHeadlights();}
-    weather=name;wet=name==='rain'?1:name==='damp'?.48:name==='cloud'?.04:0;raceStatus();
-    const c=conditions[name];
+    const selected=splitCondition(name),night=selected.time==='night';
+    if(name!==weather){sun.shadow.needsUpdate=true;if(night&&!headlights)toggleHeadlights();}
+    weather=name;
+    const base=selected.weather;
+    $('weather').value=base;$('timeOfDay').value=selected.time;
+    wet=base==='rain'?1:base==='damp'?.48:base==='cloud'?.04:0;raceStatus();
+    const appearance=night?'night':base;
+    const c=conditions[appearance];
     sun.intensity=c.sun;hemi.intensity=c.ambient;
-    world.background=environment[name].background.texture;
-    world.environment=environment[name].reflection.texture;
-    world.environmentIntensity=name==='night'?.53:wet?.83:.79;
+    world.background=environment[appearance].background.texture;
+    world.environment=environment[appearance].reflection.texture;
+    world.environmentIntensity=night?.53:wet?.83:.79;
     world.fog=new T.FogExp2(c.fog,c.density);
-    $('surface').textContent=c.label;refreshGhost();
+    $('surface').textContent=surfaceLabel();refreshGhost();
   }
   function changeCamera(){
     if(lookingBack)rearView(false);
@@ -862,7 +875,7 @@ async function start(){
   }
   for(const option of $('weather').options)$('roomWeather').add(option.cloneNode(true));
   function syncControls(){
-    for(const name of ['paint','flameColor','exhaustCount','exhaustLayout','wheels','engine','weight','tires','ride','camber','yaw','assist'])$(name).value=tune[name];
+    for(const name of ['brakeShape','brakeX','brakeY','brakeZ','fogColor','paint','flameColor','exhaustCount','exhaustLayout','wheels','engine','weight','tires','ride','camber','yaw','assist'])$(name).value=tune[name];
     $('vehicle').value=tune.index;
     if($('quickVehicle'))$('quickVehicle').value=tune.index;
     for(const name of ['wing','abs','tcs'])$(name).checked=tune[name];
@@ -894,6 +907,13 @@ async function start(){
   function setSiren(on){tune.sirenOn=on;syncSiren();writeTune(tune);if(on)void audio.enable();}
   $('sirenSwitch').onchange=e=>setSiren(e.target.checked);
   $('sirenDrive').onclick=e=>{setSiren(!tune.sirenOn);e.currentTarget.blur();};
+  for(const name of ['brakeShape','brakeX','brakeY','brakeZ','fogColor'])$(name).onchange=()=>{
+    const field=$(name);
+    if(field.type==='number'){
+      tune[name]=T.MathUtils.clamp(Number(field.value)||0,Number(field.min),Number(field.max));field.value=tune[name];
+    }else tune[name]=field.value;
+    rebuildCar();
+  };
   $('flameColor').onchange=e=>{tune.flameColor=e.target.value;writeTune(tune);};
   for(const name of ['abs','tcs'])$(name).onchange=e=>{tune[name]=e.target.checked;writeTune(tune);};
   $('vehicle').onchange=e=>selectVehicle(Number(e.target.value));
@@ -906,7 +926,9 @@ async function start(){
     restart();
   }
   $('track').onchange=e=>{changeCourse(Number(e.target.value));e.target.blur();};
-  $('weather').onchange=e=>{changeWeather(e.target.value);e.target.blur();};
+  for(const id of ['weather','timeOfDay'])$(id).onchange=e=>{
+    changeWeather(conditionKey($('weather').value,$('timeOfDay').value));e.target.blur();
+  };
   const rearPosition=$('rearPosition');
   try{rearPosition.value=localStorage.getItem('wc-rear-position')||'bar';}catch{}
   function placeRear(){
@@ -1295,7 +1317,7 @@ async function start(){
     const course=drawCoursePreview(index,$('pitMap'));
     const {min,max}=course.bounds;
     const grip={sun:1,cloud:.98,damp:.85,rain:.70,night:1}[$('pitWeather').value];
-    const best=ranking.matching(course.config.recordKey??course.config.name,$('pitWeather').value,race.rule)[0];
+    const best=ranking.matching(course.config.recordKey??course.config.name,conditionKey($('pitWeather').value,$('pitTime').value),race.rule)[0];
     $('pitCourseStats').textContent=course.config.length.toLocaleString('ja-JP')+' m / 高低差 '+
       (max.y-min.y).toFixed(1)+' m / グリップ目安 '+grip.toFixed(2)+(best?' / ベスト '+formatLap(best.ms):'');
   }
@@ -1319,17 +1341,19 @@ async function start(){
   }
   $('openPaddock').onclick=()=>{
     keys.clear();touch.clear();
-    $('pitTrack').value=routeIndex;$('pitWeather').value=weather;$('pitPP').value=race.rule;
+    $('pitTrack').value=routeIndex;$('pitPP').value=race.rule;
+    const selected=splitCondition(weather);
+    $('pitWeather').value=selected.weather;$('pitTime').value=selected.time;
     $('pitStatus').textContent='';previewCourse();showReplays();pit.showModal();showTouch();
   };
   pit.addEventListener('close',showTouch);
   $('pitClose').onclick=()=>pit.close();
-  $('pitTrack').onchange=previewCourse;$('pitWeather').onchange=previewCourse;
+  $('pitTrack').onchange=previewCourse;$('pitWeather').onchange=previewCourse;$('pitTime').onchange=previewCourse;
   $('pitDrive').onclick=()=>{
-    const index=Number($('pitTrack').value),condition=$('pitWeather').value;
+    const index=Number($('pitTrack').value),condition=conditionKey($('pitWeather').value,$('pitTime').value);
     if(index!==routeIndex)changeCourse(index);
     if(condition!==weather)changeWeather(condition);
-    $('track').value=index;$('weather').value=condition;
+    $('track').value=index;
     race.rule=$('pitPP').value;ranking.save();restart();
     setGarage(false);pit.close();renderer.domElement.focus({preventScroll:true});
   };
@@ -1454,7 +1478,7 @@ async function start(){
     $('replayPedalsStatus').textContent=pedals.recorded?'GAS '+Math.round(pedals.throttle*100)+'% / BRK '+Math.round(pedals.brake*100)+'%':'このリプレイはペダルログなし';
     showPedals(pedals.throttle,pedals.brake);
     if(referenceGhost)referenceGhost.root.visible=false;
-    const flags=pedals.lights??((pedals.brake>.05?lamps.brake:0)|(weather==='night'?lamps.head:0));
+    const flags=pedals.lights??((pedals.brake>.05?lamps.brake:0)|(splitCondition(weather).time==='night'?lamps.head:0));
     roadCar.setLights(flags);drivingView.illuminate(roadCar,flags);
     cameraMode=0;
     drivingPose(playback.paused?0:dt);
@@ -1556,6 +1580,7 @@ async function start(){
       renderer.setViewport(x,y,w,h);
       renderer.setScissor(x,y,w,h);
       renderer.setScissorTest(true);
+      displayCar.setLights($('previewBrakes').checked?lamps.brake:0);
       displayCar.puff(preview?(performance.now()-fireAt)/(55+105*fireStrength):1,fireStrength);
       renderer.render(garageScene,garageCam);
       renderer.setScissorTest(false);
@@ -1650,7 +1675,7 @@ async function start(){
         const {car,pose,seen,dimensions,samples,relayed}=remote;
         const fresh=now-seen<1250;
         car.root.visible=fresh;
-        if(fresh)car.setLights(pose[7]??(weather==='night'?lamps.head:0));
+        if(fresh)car.setLights(pose[7]??(splitCondition(weather).time==='night'?lamps.head:0));
         if(!fresh)continue;
         const desiredDelay=(relayed?180:95)+Math.min(relayed?100:75,remote.jitter*2);
         // Move the render clock gradually, so an arriving burst cannot rewind a car.
@@ -1720,7 +1745,7 @@ async function start(){
         $('lap').textContent=String(drive.lap).padStart(2,'0');
         $('time').textContent=timeText(drive.elapsed);
         $('best').textContent=Number.isFinite(drive.best)?timeText(drive.best):'–';
-        $('surface').textContent=(drive.off?'OFF TRACK · ':'')+conditions[weather].label;
+        $('surface').textContent=(drive.off?'OFF TRACK · ':'')+surfaceLabel();
         $('powerHud').textContent=(gearText())+'速  /  '+(Math.round(drive.rpm/50)*50)+' RPM';
         $('lampMode').textContent=carSpec.engineSetup.gearbox==='cvt'?'CVT':carSpec.transmission;
         $('lampAbs').classList.toggle('active',drive.abs);
@@ -1818,7 +1843,7 @@ function prepareGarage(scene,renderer){
 }
 function defaults(index){
   const car=cars[index];
-  return {index,exhaustCount:'auto',exhaustLayout:'auto',flameColor:'#ff922f',paint:car.color??'#283d60',wheels:'gold',engine:0,weight:0,tires:'sport',wing:car.wing??true,ride:0,camber:0,yaw:car.yaw??0,assist:'normal',abs:true,tcs:true,wheelMode:car.wheelMode??'auto',wheelOffsets:{},widthMode:car.lockedAppearance?'original':'match',modelWidth:100};
+  return {index,brakeShape:'auto',brakeX:0,brakeY:0,brakeZ:0,fogColor:'#e6f7ff',exhaustCount:'auto',exhaustLayout:'auto',flameColor:'#ff922f',paint:car.color??'#283d60',wheels:'gold',engine:0,weight:0,tires:'sport',wing:car.wing??true,ride:0,camber:0,yaw:car.yaw??0,assist:'normal',abs:true,tcs:true,wheelMode:car.wheelMode??'auto',wheelOffsets:{},widthMode:car.lockedAppearance?'original':'match',modelWidth:100};
 }
 function readSaved(){
   try{

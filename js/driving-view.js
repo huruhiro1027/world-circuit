@@ -17,13 +17,16 @@ export function createDrivingView(world){
   function illuminate(car,flags){
     const passing=Boolean(flags&lamps.passing);
     for(const {spot,side} of headlights){
-      spot.intensity=passing?2050:flags&lamps.head?1030:0;
-      spot.distance=passing?260:185;
+      spot.intensity=passing?2950:flags&lamps.head?1550:0;
+      spot.distance=passing?290:205;
       if(spot.intensity)position(spot,car,side*car.width*.35,Math.min(.72,car.height*.56),passing?.32:.84,side*1.1);
     }
     for(const {spot,side} of fogLights){
-      spot.intensity=flags&lamps.fog?1800:0;
-      if(spot.intensity)position(spot,car,side*car.width*.32,.31,1.15,side*2.25);
+      spot.intensity=flags&lamps.fog?2900:0;
+      if(spot.intensity){
+        spot.color.set(car.fogColor);
+        position(spot,car,side*car.width*.32,.31,1.05,side*2.25);
+      }
     }
   }
 
