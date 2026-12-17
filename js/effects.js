@@ -2,7 +2,7 @@ import * as T from 'three';
 import {rng} from './track.js';
 
 export const conditions={
-  night:{label:'NIGHT / DRY',sky:3,sun:.075,ambient:.25,fog:0x0b1324,density:.00122},
+  night:{label:'NIGHT / DRY',sky:3,sun:.26,ambient:.72,fog:0x0b1324,density:.00122},
   sun:{label:'DRY',sky:0,sun:3.8,ambient:1.22,fog:0xc1c9c9,density:.00148},
   cloud:{label:'DRY / OVERCAST',sky:1,sun:1.35,ambient:1.62,fog:0xa1abb6,density:.00185},
   damp:{label:'DAMP',sky:1,sun:1.06,ambient:1.43,fog:0x94a5b3,density:.0026},

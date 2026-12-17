@@ -3,20 +3,28 @@ import * as T from 'three';
 export const lamps={head:1,passing:2,brake:4,fog:8};
 
 export function createDrivingView(world){
-  const low=new T.SpotLight(0xe4efff,0,170,.31,.61,1.65);
-  const fog=new T.SpotLight(0xe6f7ff,0,118,.52,.66,1.45);
-  world.add(low,low.target,fog,fog.target);
-  const position=(spot,car,height,angle)=>{
-    spot.position.set(0,height,car.length*.48).applyQuaternion(car.root.quaternion).add(car.root.position);
-    spot.target.position.set(0,height-angle,car.length*.48+24).applyQuaternion(car.root.quaternion).add(car.root.position);
+  const pair=(color,distance,angle,penumbra,decay)=>[-1,1].map(side=>{
+    const spot=new T.SpotLight(color,0,distance,angle,penumbra,decay);
+    world.add(spot,spot.target);
+    return {spot,side};
+  });
+  const headlights=pair(0xe4efff,185,.245,.65,1.58);
+  const fogLights=pair(0xe6f7ff,124,.43,.73,1.45);
+  const position=(spot,car,x,height,drop,spread)=>{
+    spot.position.set(x,height,car.length*.5).applyQuaternion(car.root.quaternion).add(car.root.position);
+    spot.target.position.set(x+spread,height-drop,car.length*.5+26).applyQuaternion(car.root.quaternion).add(car.root.position);
   };
   function illuminate(car,flags){
     const passing=Boolean(flags&lamps.passing);
-    low.intensity=passing?2500:flags&lamps.head?1300:0;
-    low.distance=passing?245:170;
-    fog.intensity=flags&lamps.fog?3150:0;
-    if(low.intensity)position(low,car,Math.min(.72,car.height*.56),passing?.33:.84);
-    if(fog.intensity)position(fog,car,.31,1.1);
+    for(const {spot,side} of headlights){
+      spot.intensity=passing?2050:flags&lamps.head?1030:0;
+      spot.distance=passing?260:185;
+      if(spot.intensity)position(spot,car,side*car.width*.35,Math.min(.72,car.height*.56),passing?.32:.84,side*1.1);
+    }
+    for(const {spot,side} of fogLights){
+      spot.intensity=flags&lamps.fog?1800:0;
+      if(spot.intensity)position(spot,car,side*car.width*.32,.31,1.15,side*2.25);
+    }
   }
 
   const rearCamera=new T.PerspectiveCamera(43,384/104,.13,300);

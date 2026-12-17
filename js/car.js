@@ -111,7 +111,7 @@ function stock(body,v,paint) {
     [l*.10,w*.67,v.roof-.055,v.roof-.032,v.roof-.025]],paint);
   for(const side of [-1,1]) {
     box(body,side*w*.59,shoulder-.012,l-.031,w*.52,.108,.075,head);
-    box(body,side*w*.60,shoulder,-l-.007,w*.51,.115,.075,tail);
+    box(body,side*w*.60,shoulder,-l-.007,w*.51,.115,.075,tail).name='StockTailLamp';
     box(body,side*(w+.023),.93,l*.30,.17,.105,.235,paint);
     box(body,side*w*.97,.39,0,.075,.13,l*.89,trim);
     box(body,side*w*.98,.71,-l*.13,.018,.023,.165,trim);
@@ -235,7 +235,7 @@ export function makeCar(v,tune,imported=null) {
   let width=v.width,length=v.length,roof=v.roof;
   const removedWheels={},outlets=[];
   let arches=null;
-  let colored=0,sideways=false;
+  let colored=0,sideways=false,importedShell=null;
   const ownedMaterials=new Set([paint]);
   if(imported) {
     const source=clone(imported);
@@ -307,6 +307,7 @@ export function makeCar(v,tune,imported=null) {
     else if(v.wheelFit){model.position.y+=v.wheelFit.lift;roof+=v.wheelFit.lift;}
     else if(!v.lockedAppearance&&tune.wheelMode==='manual'&&!matched.size)model.position.y+=v.manualBodyLift??.21;
     root.updateMatrixWorld(true);
+    importedShell=source;
     source.traverse(object=>{
       if(!/^exhaust[ _.-]?(tip|outlet)(?:[ _.-].*|\d*)$/i.test(object.name))return;
       const location=body.worldToLocal(object.getWorldPosition(new T.Vector3()));
@@ -479,11 +480,53 @@ export function makeCar(v,tune,imported=null) {
     light.visible=false;root.add(light);return light;
   });
   const headlights=makeLamps(lampMaterials[0],Math.min(.62,roof*.47),length*.503,.35);
-  const brakes=makeLamps(lampMaterials[1],Math.min(.67,roof*.49),-length*.503,.36);
+  // Baked models do not expose separate tail lamp materials. Fit a thin
+  // lens to the upper rear fascia, following the mesh instead of the bumper plane.
+  const brakes=[];
+  if(importedShell&&!v.animal){
+    const cast=new T.Raycaster(),rear=new T.Vector3(0,0,1);
+    const y=roof*(v.shape==='wagon'?.72:.67)+body.position.y;
+    const rayOrigin=new T.Vector3();
+    const sample=(x,height)=>{
+      rayOrigin.set(x,height,-length*.65);
+      cast.set(rayOrigin,rear);
+      const hit=cast.intersectObject(importedShell,true).find(item=>item.point.z<-length*.26);
+      return hit?body.worldToLocal(hit.point).add(new T.Vector3(0,0,-.014)):null;
+    };
+    for(const sign of [-1,1]){
+      const positions=[],indices=[];
+      for(let i=0;i<=6;i++){
+        const x=sign*width*(.24+i*.029),rise=(i/6)**2*.025;
+        const bottom=sample(x,y+rise-.019),top=sample(x,y+rise+.019);
+        if(!bottom||!top)continue;
+        if(positions.length>=6){
+          const k=positions.length/3-2;
+          indices.push(k,k+1,k+2,k+1,k+3,k+2);
+        }
+        positions.push(...bottom,...top);
+      }
+      if(!indices.length)continue;
+      const geometry=new T.BufferGeometry();
+      geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      geometry.setIndex(indices);
+      ownedGeometry.add(geometry);
+      const brake=new T.Mesh(geometry,lampMaterials[1]);
+      brake.material.side=T.DoubleSide;
+      brake.visible=false;
+      body.add(brake);brakes.push(brake);
+    }
+  }
+  const stockTails=body.children.filter(child=>child.name==='StockTailLamp');
+  if(stockTails.length){
+    const material=tail.clone();
+    ownedMaterials.add(material);
+    for(const lamp of stockTails)lamp.material=material;
+  }
   const fogLights=makeLamps(lampMaterials[2],Math.min(.31,roof*.26),length*.504,.32);
   function setLights(flags){
     for(const lamp of headlights)lamp.visible=Boolean(flags&3);
     for(const lamp of brakes)lamp.visible=Boolean(flags&4);
+    for(const lamp of stockTails)lamp.material.emissiveIntensity=flags&4?3.3:.7;
     for(const lamp of fogLights)lamp.visible=Boolean(flags&8);
   }
   return {root,attitude,pose,puff,setLights,wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){

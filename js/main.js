@@ -726,7 +726,7 @@ async function start(){
     sun.intensity=c.sun;hemi.intensity=c.ambient;
     world.background=environment[name].background.texture;
     world.environment=environment[name].reflection.texture;
-    world.environmentIntensity=name==='night'?.33:wet?.83:.79;
+    world.environmentIntensity=name==='night'?.53:wet?.83:.79;
     world.fog=new T.FogExp2(c.fog,c.density);
     $('surface').textContent=c.label;refreshGhost();
   }
@@ -1072,7 +1072,7 @@ async function start(){
       target.set(x-25*dx,y+.95-25*slope,z-25*dz);
       camera.up.copy(axisY);
     }else if(cameraMode===3){
-      eye.set(.24,Math.max(.9,roadCar.height*.83),roadCar.length*.06);
+      eye.set(Math.min(.29,roadCar.width*.17),Math.max(1.01,roadCar.height*.91),-roadCar.length*.065);
       eye.applyQuaternion(roadCar.root.quaternion).add(roadCar.root.position);
       target.set(0,-.23,24).applyQuaternion(roadCar.root.quaternion).add(eye);
       camera.up.set(0,1,0).applyQuaternion(roadCar.root.quaternion);
