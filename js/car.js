@@ -498,13 +498,14 @@ export function makeCar(v,tune,imported=null) {
   }
   if((importedShell&&!v.animal)||(!importedShell&&shape!=='auto')){
     const cast=new T.Raycaster(),rear=new T.Vector3(0,0,1);
-    const origin=new T.Vector3(),rayObjects=importedShell??body;
+    const origin=new T.Vector3(),surfaces=[];
+    (importedShell??body).traverseVisible(object=>{if(object.isMesh)surfaces.push(object);});
     root.updateMatrixWorld(true);
     const y=(importedShell?roof*(v.shape==='wagon'?.72:.67):stockTails[0]?.position.y??.7)+body.position.y+dy;
     const sample=(x,height)=>{
       origin.set(x,height,-length*.75);
       cast.set(origin,rear);
-      const hit=cast.intersectObject(rayObjects,true).find(item=>item.point.z<-length*.26);
+      const hit=cast.intersectObjects(surfaces,false).find(item=>item.point.z<-length*.26);
       return hit?body.worldToLocal(hit.point).add(new T.Vector3(0,0,-.02-dz)):null;
     };
     function attach(geometry,position){
