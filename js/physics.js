@@ -183,8 +183,9 @@ export class DrivingState {
     this.frontTemp=heating(this.frontTemp,frontSlip,frontLong,this.frontLocked,toeFront);
     this.rearTemp=heating(this.rearTemp,rearSlip,rearLong,this.rearLocked||handbrake,toeRear);
     const lateral=(fyf*cos+frontLong*sin+fyr)/mass-bankGravity-clamp(v*1.65,-2.6,2.6)*stability-clamp(v*spinGuard,-9,9);
-    this.lateralG=approach(this.lateralG,lateral/g,9,dt);
-    const held=stop&&speed<.35;
+    const parkedOnBank=track.config.circle&&speed<.35&&throttle<.01&&Math.abs(steer)<.02;
+    const held=parkedOnBank||(stop&&speed<.35);
+    this.lateralG=approach(this.lateralG,held?0:lateral/g,9,dt);
     const effectiveForward=held?0:forward;
     this.acceleration=approach(this.acceleration,effectiveForward,8*(.65+.35*pitchDamper),dt);
     this.u=clamp(u+(forward+v*this.yawRate)*dt,-top,top);

@@ -454,11 +454,11 @@ export function makeTrackScene(track,materials) {
       }
     }
   }else{
-    const line=mesh(new T.PlaneGeometry(config.width-.28,1),checker());
+    const line=mesh(new T.PlaneGeometry((config.width-.28)*(config.circle?Math.hypot(1,points[0].bank):1),1),checker());
     localMaps.push(line.material.map);
     line.rotation.set(-Math.PI/2,0,points[0].heading,'YXZ');
     line.quaternion.setFromEuler(new T.Euler(-Math.PI/2,points[0].heading,-Math.atan(points[0].bank),'YXZ'));
-    if(config.id==='nur_24h'){
+    if(config.id==='nur_24h'||config.circle){
       const p=points[0];
       line.quaternion.setFromEuler(new T.Euler(-p.pitch,p.heading,Math.atan(p.bank),'YXZ'))
         .multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2));
@@ -757,7 +757,7 @@ export function makeTrackScene(track,materials) {
     add('marshal-window',1.53,[2.63,.65,3.43],marshalWindow);
     add('marshal-roof',2.12,[2.98,.23,3.75],marshalRoof);
   }
-  if(config.highSpeed){
+  if(config.highSpeed&&!config.circle){
     const sea=material(0x17485d,{roughness:.33,metalness:.15});
     const water=new T.Mesh(new T.PlaneGeometry(dx*2.1,dz*2.1),sea);
     water.rotation.x=-Math.PI/2;
@@ -822,12 +822,13 @@ export function makeTrackScene(track,materials) {
   if(!config.school&&!config.stage){
     const gantry=checker('WORLD CIRCUIT');
     localMaps.push(gantry.map);
-    const sign=mesh(new T.BoxGeometry(config.width+.75,1.14,.55),gantry);
     const p0=points[0];
+    const span=config.circle?(config.width+1)*Math.hypot(1,p0.bank):config.width+.75;
+    const sign=mesh(new T.BoxGeometry(span,1.14,.55),gantry);
     const signal=material(0x392224,{emissive:0x72150f,emissiveIntensity:.65});
     for(let i=-2;i<=2;i++)instance('start-lights',cube,signal,edge(0,i*.65,5.43),[.31,.24,.57],p0.heading);
     sign.position.copy(edge(0,0,6.2));
-    sign.rotation.y=p0.heading;
+    sign.rotation.set(0,p0.heading,config.circle?Math.atan(p0.bank):0,'YXZ');
     for(const side of [-1,1])instance('stand-post',cube,steel,edge(0,side*(h+.48),3.05),[.25,6.2,.35],p0.heading);
   }
   if(config.school){

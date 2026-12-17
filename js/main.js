@@ -673,6 +673,16 @@ async function start(){
   const drawGauges=makeGauges($('gauges'));
   const axisY=new T.Vector3(0,1,0),target=new T.Vector3(),eye=new T.Vector3();
   const roadRotation=new T.Euler(0,0,0,'YXZ');
+  function alignCircleCar(root,heading){
+    const position=root.position;
+    const radius=track.config.length/(2*Math.PI);
+    const angle=Math.atan2(position.z,radius-position.x);
+    const index=track.wrap(Math.round(angle*track.n/(2*Math.PI)));
+    const surface=track.project(position.x,position.z,index,3);
+    const delta=heading-surface.heading;
+    root.rotation.set(-surface.bank*Math.sin(delta),heading,Math.atan(surface.bank*Math.cos(delta)),'YXZ');
+    return surface.y;
+  }
   let cameraReady=false;
 
   function changeCourse(index,keepRace=false){
@@ -1601,7 +1611,12 @@ async function start(){
       if(referenceGhost){
         const pose=!online.active&&!drive.stageDone?ghostPose(referenceRun,drive.timing?drive.elapsed:0):null;
         referenceGhost.root.visible=Boolean(pose);
-        if(pose){referenceGhost.root.position.set(...pose.slice(0,3));referenceGhost.root.rotation.y=pose[3];}
+        if(pose){
+          const root=referenceGhost.root;
+          root.position.set(...pose.slice(0,3));
+          if(track.config.circle)root.position.y=alignCircleCar(root,pose[3]);
+          else root.rotation.y=pose[3];
+        }
       }
       const finishedPeers=new Set(online.roster.filter(member=>member.finish!=null).map(member=>member.id));
       for(const [id,remote] of ghosts){
@@ -1614,7 +1629,8 @@ async function start(){
         remote.renderDelay+=T.MathUtils.clamp(desiredDelay-remote.renderDelay,-dt*250,dt*250);
         const [drawX,drawY,drawZ,drawHeading]=sampleRemotePose(samples,now,relayed,remote.renderDelay);
         car.root.position.set(drawX,drawY,drawZ);
-        car.root.rotation.y=drawHeading;
+        if(track.config.circle)alignCircleCar(car.root,drawHeading);
+        else car.root.rotation.y=drawHeading;
         if(countdown||finishedPeers.has(id)||now-seen>(relayed?450:260))continue;
         const local={x:drive.x,y:drive.y,z:drive.z,heading:drive.heading,
           width:roadCar.width,height:roadCar.height,length:roadCar.length};
