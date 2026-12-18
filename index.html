@@ -14,8 +14,9 @@
 <label>サーキット<select id="track"></select></label><label>天候<select id="weather"><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label><label>時間帯<select id="timeOfDay"><option value="day">昼</option><option value="night">夜</option></select></label>
 <button id="headlights" aria-pressed="false">ライト <kbd>H</kbd></button><button id="passing" title="押している間だけ点灯">パッシング <kbd>P</kbd></button><button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
 <main id="stage">
-<section id="homeScreen" aria-labelledby="homeTitle">
-  <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas><svg class="homeTrackMotion" viewBox="0 0 640 500"><circle r="5" fill="#f3ffdc"><animateMotion id="homeTrackLap" dur="8s" repeatCount="indefinite"/></circle></svg></div>
+<section id="homeScreen" aria-labelledby="homeTitle" data-theme="blue">
+  <label class="homeTheme">ホーム配色<select id="homeTheme"><option value="blue">ブルー</option><option value="green">グリーン</option></select></label>
+  <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas><svg class="homeTrackMotion" viewBox="0 0 640 500"><circle r="5" fill="currentColor"><animateMotion id="homeTrackLap" dur="8s" repeatCount="indefinite"/></circle></svg></div>
   <div class="homeInner"><div class="homeKicker"><div class="flag"></div><span>3D RACING SIMULATOR</span></div><h1 id="homeTitle">WORLD<br><em>CIRCUIT</em></h1>
     <div class="modeCards">
       <button id="homeSolo"><strong>タイムアタック</strong><span>1人で走行・毎周計測</span></button>
@@ -92,7 +93,7 @@
 <label>高さ補正 cm<input id="brakeY" type="number" min="-30" max="30" step="1"></label>
 <label>前後補正 cm（＋で後ろ）<input id="brakeZ" type="number" min="-12" max="16" step="1"></label>
 <label>フォグの色<input id="fogColor" type="color" value="#e6f7ff"></label>
-<label class="check"><input id="previewBrakes" type="checkbox">ブレーキランプ試点灯</label>
+<label>ランプサイズ <output id="brakeSizeOut">100%</output><input id="brakeSize" type="range" min="55" max="165" step="5" value="100"></label>
 </details>
 <label>車高 <output id="rideOut"></output><input id="ride" type="range" min="-45" max="40" step="1"></label>
 <label>キャンバー <output id="camberOut"></output><input id="camber" type="range" min="-8" max="0" step=".5"></label></section></div><section id="setup-tires" class="setupGroup"><h3>タイヤ・走行アシスト</h3>

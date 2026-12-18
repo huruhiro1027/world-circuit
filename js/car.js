@@ -471,7 +471,7 @@ export function makeCar(v,tune,imported=null) {
   const lampGeometry=new T.BoxGeometry(width*.12,.058,.028);
   ownedGeometry.add(lampGeometry);
   const fogColor=/^#[0-9a-f]{6}$/i.test(tune.fogColor)?tune.fogColor:'#e6f7ff';
-  const lampMaterials=[0xe0efff,0xff3c36,fogColor].map(color=>{
+  const lampMaterials=[0xe0efff,0xff7065,fogColor].map(color=>{
     const material=new T.MeshBasicMaterial({color,toneMapped:false});
     ownedMaterials.add(material);return material;
   });
@@ -487,12 +487,15 @@ export function makeCar(v,tune,imported=null) {
   const shape=['auto','bar','round','double'].includes(tune.brakeShape)?tune.brakeShape:'auto';
   const offset=(key,min,max)=>typeof tune[key]==='number'&&Number.isFinite(tune[key])?T.MathUtils.clamp(tune[key],min,max)/100:0;
   const dx=offset('brakeX',-25,18),dy=offset('brakeY',-30,30),dz=offset('brakeZ',-12,16);
+  const size=typeof tune.brakeSize==='number'&&Number.isFinite(tune.brakeSize)
+    ?T.MathUtils.clamp(tune.brakeSize,55,165)/100:1;
   const stockTails=body.children.filter(child=>child.name==='StockTailLamp');
   for(const lamp of stockTails){
     const material=tail.clone();
     ownedMaterials.add(material);
     if(shape==='auto'){
       lamp.material=material;
+      lamp.scale.x=size;lamp.scale.y=size;
       lamp.position.x+=Math.sign(lamp.position.x)*dx;lamp.position.y+=dy;lamp.position.z-=dz;
     }
   }
@@ -501,7 +504,7 @@ export function makeCar(v,tune,imported=null) {
     const origin=new T.Vector3(),surfaces=[];
     (importedShell??body).traverseVisible(object=>{if(object.isMesh)surfaces.push(object);});
     root.updateMatrixWorld(true);
-    const y=(importedShell?roof*(v.shape==='wagon'?.72:.67):stockTails[0]?.position.y??.7)+body.position.y+dy;
+    const y=(importedShell?roof*((v.id==='glb-mol'&&shape==='round')?.51:v.shape==='wagon'?.72:.67):stockTails[0]?.position.y??.7)+body.position.y+dy;
     const sample=(x,height)=>{
       origin.set(x,height,-length*.75);
       cast.set(origin,rear);
@@ -516,17 +519,48 @@ export function makeCar(v,tune,imported=null) {
       brake.visible=false;
       body.add(brake);brakes.push(brake);
     }
+    // Sample the centre and multiple rings against the same fascia. Keep the
+    // disc intact when an edge ray misses, by fitting it further inside first.
+    function roundLens(x,height,sign){
+      const radius=Math.min(width*.038,.075)*size,segments=16,rings=2;
+      for(const inset of [0,.036,.075])for(const scale of [1,.86,.7]){
+        const center=x-sign*inset;
+        const first=sample(center,height);
+        if(!first)continue;
+        const positions=[...first],indices=[];
+        let valid=true;
+        for(let r=1;r<=rings&&valid;r++){
+          for(let i=0;i<segments;i++){
+            const angle=i*2*Math.PI/segments,d=radius*scale*r/rings;
+            const hit=sample(center+d*Math.cos(angle),height+d*Math.sin(angle));
+            if(!hit||Math.abs(hit.z-first.z)>.16){valid=false;break;}
+            positions.push(...hit);
+          }
+        }
+        if(!valid)continue;
+        for(let i=0;i<segments;i++)indices.push(0,1+i,1+(i+1)%segments);
+        for(let r=1;r<rings;r++)for(let i=0;i<segments;i++){
+          const a=1+(r-1)*segments+i,b=1+(r-1)*segments+(i+1)%segments;
+          indices.push(a,a+segments,b,b,a+segments,b+segments);
+        }
+        const geometry=new T.BufferGeometry();
+        geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+        geometry.setIndex(indices);
+        return geometry;
+      }
+      return null;
+    }
     for(const sign of [-1,1]){
       const center=sign*(width*.33+dx);
       const fallback=new T.Vector3(center,y-body.position.y,-length*.49-dz);
       if(shape==='round'){
-        const radius=Math.min(width*.038,.075);
-        attach(new T.CircleGeometry(radius,24),sample(center,y)??fallback);
+        const lens=roundLens(center,y,sign);
+        if(lens)attach(lens);
         continue;
       }
-      for(const row of shape==='double'?[-.039,.039]:[0]){
-        const widthFactor=shape==='bar'?.12:.087;
-        const height=shape==='double'?.016:shape==='bar'?.032:.027;
+      for(const row of shape==='double'?[-.039*size,.039*size]:[0]){
+        const widthFactor=(shape==='bar'?.12:.087)*size;
+        const height=(shape==='double'?.016:shape==='bar'?.032:.027)*size;
         const positions=[],indices=[];
         for(let i=0;i<=6;i++){
           const x=center+sign*width*widthFactor*(i/3-1),rise=shape==='auto'?(i/6)**2*.024:0;
@@ -551,7 +585,10 @@ export function makeCar(v,tune,imported=null) {
   function setLights(flags){
     for(const lamp of headlights)lamp.visible=Boolean(flags&3);
     for(const lamp of brakes)lamp.visible=Boolean(flags&4);
-    if(shape==='auto')for(const lamp of stockTails)lamp.material.emissiveIntensity=flags&4?4.2:.7;
+    if(shape==='auto')for(const lamp of stockTails){
+      lamp.material.emissive.setHex(flags&4?0xff5041:0x710000);
+      lamp.material.emissiveIntensity=flags&4?3.1:.7;
+    }
     for(const lamp of fogLights)lamp.visible=Boolean(flags&8);
   }
   return {root,attitude,pose,puff,setLights,fogColor,wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){

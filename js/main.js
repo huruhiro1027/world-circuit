@@ -340,7 +340,7 @@ async function start(){
         const appearance=defaults(cars.indexOf(data));
         if(/^#[0-9a-f]{6}$/i.test(member.car.paint))appearance.paint=member.car.paint;
         if(wheelStyles.includes(member.car.wheels))appearance.wheels=member.car.wheels;
-        for(const field of ['brakeShape','brakeX','brakeY','brakeZ','fogColor'])appearance[field]=member.car[field];
+        for(const field of ['brakeShape','brakeX','brakeY','brakeZ','brakeSize','fogColor'])appearance[field]=member.car[field];
         const {width,length,height}=member.car;
         const build=asset=>{
           const car=makeCar(data,appearance,asset);
@@ -461,7 +461,7 @@ async function start(){
   const currentProfile=()=>({
     name:race.players.find(p=>p.id===race.player)?.name.slice(0,32)||'プレイヤー',
     car:{...ppProfile(carSpec,tune),model:tune.index,assetId:carSpec.id,width:roadCar.width,height:roadCar.height,length:roadCar.length,
-      paint:tune.paint,wheels:tune.wheels,brakeShape:tune.brakeShape,brakeX:tune.brakeX,brakeY:tune.brakeY,brakeZ:tune.brakeZ,fogColor:tune.fogColor,tire:tune.tires,drive:carSpec.drive,assists:tune.abs||tune.tcs||tune.assist!=='off'}
+      paint:tune.paint,wheels:tune.wheels,brakeShape:tune.brakeShape,brakeX:tune.brakeX,brakeY:tune.brakeY,brakeZ:tune.brakeZ,brakeSize:tune.brakeSize,fogColor:tune.fogColor,tire:tune.tires,drive:carSpec.drive,assists:tune.abs||tune.tcs||tune.assist!=='off'}
   });
   const roomSubmit=(code,settings)=>{
     if(!service){
@@ -875,7 +875,8 @@ async function start(){
   }
   for(const option of $('weather').options)$('roomWeather').add(option.cloneNode(true));
   function syncControls(){
-    for(const name of ['brakeShape','brakeX','brakeY','brakeZ','fogColor','paint','flameColor','exhaustCount','exhaustLayout','wheels','engine','weight','tires','ride','camber','yaw','assist'])$(name).value=tune[name];
+    for(const name of ['brakeShape','brakeX','brakeY','brakeZ','brakeSize','fogColor','paint','flameColor','exhaustCount','exhaustLayout','wheels','engine','weight','tires','ride','camber','yaw','assist'])$(name).value=tune[name];
+    $('brakeSizeOut').textContent=tune.brakeSize+'%';
     $('vehicle').value=tune.index;
     if($('quickVehicle'))$('quickVehicle').value=tune.index;
     for(const name of ['wing','abs','tcs'])$(name).checked=tune[name];
@@ -907,11 +908,12 @@ async function start(){
   function setSiren(on){tune.sirenOn=on;syncSiren();writeTune(tune);if(on)void audio.enable();}
   $('sirenSwitch').onchange=e=>setSiren(e.target.checked);
   $('sirenDrive').onclick=e=>{setSiren(!tune.sirenOn);e.currentTarget.blur();};
-  for(const name of ['brakeShape','brakeX','brakeY','brakeZ','fogColor'])$(name).onchange=()=>{
+  for(const name of ['brakeShape','brakeX','brakeY','brakeZ','brakeSize','fogColor'])$(name).onchange=()=>{
     const field=$(name);
-    if(field.type==='number'){
+    if(field.type==='number'||field.type==='range'){
       tune[name]=T.MathUtils.clamp(Number(field.value)||0,Number(field.min),Number(field.max));field.value=tune[name];
     }else tune[name]=field.value;
+    $('brakeSizeOut').textContent=tune.brakeSize+'%';
     rebuildCar();
   };
   $('flameColor').onchange=e=>{tune.flameColor=e.target.value;writeTune(tune);};
@@ -1301,7 +1303,7 @@ async function start(){
     }
     ctx.clearRect(0,0,cv.width,cv.height);ctx.beginPath();
     course.points.forEach((p,i)=>i?ctx.lineTo(...point(p)):ctx.moveTo(...point(p)));
-    if(!course.config.straight&&!course.config.stage)ctx.closePath();ctx.strokeStyle='#dcf777';ctx.lineWidth=thumb?8:3;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
+    if(!course.config.straight&&!course.config.stage)ctx.closePath();ctx.strokeStyle=cv.id==='homeMap'?getComputedStyle($('homeScreen')).getPropertyValue('--home-accent').trim():'#dcf777';ctx.lineWidth=thumb?8:3;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
     ctx.beginPath();ctx.arc(...point(course.points[course.config.start??0]),thumb?12:5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
     if(course.config.stage){
       ctx.beginPath();ctx.arc(...point(course.points[course.config.finish]),thumb?12:5,0,Math.PI*2);
@@ -1580,7 +1582,7 @@ async function start(){
       renderer.setViewport(x,y,w,h);
       renderer.setScissor(x,y,w,h);
       renderer.setScissorTest(true);
-      displayCar.setLights($('previewBrakes').checked?lamps.brake:0);
+      displayCar.setLights(lamps.brake);
       displayCar.puff(preview?(performance.now()-fireAt)/(55+105*fireStrength):1,fireStrength);
       renderer.render(garageScene,garageCam);
       renderer.setScissorTest(false);
@@ -1766,7 +1768,20 @@ async function start(){
   await activateVehicle();
   $('error').hidden=true;
   let last=performance.now();
-  drawCoursePreview(0,$('homeMap'));
+  const themeControl=$('homeTheme');
+  function setHomeTheme(theme){
+    const selected=theme==='green'?'green':'blue';
+    themeControl.value=selected;
+    $('homeScreen').dataset.theme=selected;
+    drawCoursePreview(0,$('homeMap'));
+  }
+  let theme='blue';
+  try{theme=localStorage.getItem('wc-home-theme')??'blue';}catch{}
+  setHomeTheme(theme);
+  themeControl.onchange=()=>{
+    setHomeTheme(themeControl.value);
+    try{localStorage.setItem('wc-home-theme',themeControl.value);}catch{}
+  };
   requestAnimationFrame(paintFrame);
 }
 
@@ -1843,7 +1858,7 @@ function prepareGarage(scene,renderer){
 }
 function defaults(index){
   const car=cars[index];
-  return {index,brakeShape:'auto',brakeX:0,brakeY:0,brakeZ:0,fogColor:'#e6f7ff',exhaustCount:'auto',exhaustLayout:'auto',flameColor:'#ff922f',paint:car.color??'#283d60',wheels:'gold',engine:0,weight:0,tires:'sport',wing:car.wing??true,ride:0,camber:0,yaw:car.yaw??0,assist:'normal',abs:true,tcs:true,wheelMode:car.wheelMode??'auto',wheelOffsets:{},widthMode:car.lockedAppearance?'original':'match',modelWidth:100};
+  return {index,brakeShape:'auto',brakeX:0,brakeY:0,brakeZ:0,brakeSize:100,fogColor:'#e6f7ff',exhaustCount:'auto',exhaustLayout:'auto',flameColor:'#ff922f',paint:car.color??'#283d60',wheels:'gold',engine:0,weight:0,tires:'sport',wing:car.wing??true,ride:0,camber:0,yaw:car.yaw??0,assist:'normal',abs:true,tcs:true,wheelMode:car.wheelMode??'auto',wheelOffsets:{},widthMode:car.lockedAppearance?'original':'match',modelWidth:100};
 }
 function readSaved(){
   try{
