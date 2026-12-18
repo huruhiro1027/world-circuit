@@ -13,13 +13,17 @@ export const tsubaki=stage(tsubakiMainRoad,'tsubaki_line','椿ライン','TSUBAK
   {location:'日本 / 湯河原・箱根 · 峠・片道',name:'椿ライン',width:11,railOffset:1.3,verge:7.45,layoutVersion:2,recordKey:'椿ライン (改修後)'});
 function stage(route,id,name,banner,length,rankingCourse,labels={}){
   const steep=id==='tsubaki_line';
+  const originalWidth=labels.width??14;
+  const width=Math.round(originalWidth*6)/10;
+  // Keep the shoulders' depth measured from the newly narrowed pavement edge.
+  const verge=(labels.verge??12.28)-(originalWidth-width)/2;
   const path=new T.CatmullRomCurve3(route.map(([x,y,z])=>new T.Vector3(x,steep?0:y,z)),false,'centripetal');
   path.arcLengthDivisions=6000;
   const steps=Math.round(path.getLength()/3.5);
   const start=54,finish=start+steps;
   let cached;
   return {id,name:name+'・ダウンヒル',banner,location:'日本 / 群馬県 · 峠下り・片道',
-    osm:true,width:14,length,stage:true,rankingCourse,start,finish,...labels,
+    osm:true,length,stage:true,rankingCourse,start,finish,...labels,width,verge,
     downhill:()=>{
       if(cached)return cached;
       cached=buildLine(path,steps,start,finish,steep?.54:.74);

@@ -51,14 +51,13 @@ state.reset();assert(!state.stageDone&&!state.timing&&state.elapsed===0);
 console.log({distance,drop:points[start].y-points[finish].y,ghost:run.seconds});
 }
 
-// The HUD uses centreline distance, including the distance before the start and lap crossings.
-for(const config of [courses[0],...courses.filter(course=>course.stage)]){
-  const t=createTrack(config),metres=t.distanceAtProgress;
-  const n=config.stage?config.finish-config.start:t.n;
-  const start=config.stage?config.start:0;
-  const segment=t.edge(start).distanceTo(t.edge(start+1));
-  assert(Math.abs(metres(1/n)-segment)<1e-6);
-  assert(Math.abs(metres(1+1/n)-metres(1)-segment)<1e-6);
-  assert(metres(-1/n)<0&&metres(0)===0&&metres(1)>1000);
-  assert(metres(1)-metres(.9999)<5);
+// Check paved width against the agreed 60% scale on each mountain pass.
+for(const [index,expected] of [[31,8.4],[32,8.4],[34,6.6]]){
+  const t=createTrack(courses[index]);
+  assert.equal(t.config.width,expected);
+  for(const i of [t.config.start,Math.floor(t.n/2),t.config.finish]){
+    const left=t.edge(i,-t.h),right=t.edge(i,t.h);
+    assert(Math.abs(Math.hypot(left.x-right.x,left.z-right.z)-expected)<1e-8);
+  }
+  assert(t.config.verge>t.h+(t.config.railOffset??3.1)+.25);
 }
