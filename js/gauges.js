@@ -23,12 +23,12 @@ export function makeGauges(canvas){
       ctx.fillText(title==='RPM'?n/1000:n,x+c*32,y+s*32);
     }
   }
-  function needleAndValue(x,value,max,title,valueText,red=Infinity){
+  function needleAndValue(x,value,max,title,valueText,accent,red=Infinity){
     const y=73,angle=v=>start+(end-start)*v/max;
     const needle=angle(Math.min(max,Math.max(0,value)));
     ctx.beginPath();ctx.moveTo(x+Math.cos(needle)*14,y+Math.sin(needle)*14);
     ctx.lineTo(x+Math.cos(needle)*44,y+Math.sin(needle)*44);
-    ctx.strokeStyle=value>=red?'#ff535a':'#deff8d';ctx.lineWidth=2.5;ctx.stroke();
+    ctx.strokeStyle=value>=red?'#ff535a':accent;ctx.lineWidth=2.5;ctx.stroke();
     ctx.font='bold 15px monospace';ctx.fillStyle='#fff';ctx.fillText(valueText,x,99);
     ctx.font='9px monospace';ctx.fillStyle='#b6c5cf';ctx.fillText(title,x,115);
   }
@@ -49,7 +49,7 @@ export function makeGauges(canvas){
     ctx.font='bold 8px monospace';ctx.fillStyle='#eaf1f7';ctx.fillText('G-METER',x,34);
     ctx.fillText(magnitude.toFixed(2)+' G',x,116);
   }
-  return (car,speed,rpm,gear,longitudinal,lateral)=>{
+  return (car,speed,rpm,gear,longitudinal,lateral,accent)=>{
     const {redline,limit}=rpmRange(car);
     ctx.setTransform(2,0,0,2,0,0);
     ctx.clearRect(0,0,320,132);
@@ -67,9 +67,9 @@ export function makeGauges(canvas){
     }
     ctx.drawImage(face,0,0,320,132);
     ctx.textAlign='center';ctx.textBaseline='middle';
-    needleAndValue(57,speed,speedMax,'KM/H',Math.round(speed));
-    needleAndValue(263,rpm,rpmMax,'RPM',Math.round(rpm),redline);
-    ctx.font='bold 17px monospace';ctx.fillStyle='#deff8d';ctx.fillText(gear,160,15);
+    needleAndValue(57,speed,speedMax,'KM/H',Math.round(speed),accent);
+    needleAndValue(263,rpm,rpmMax,'RPM',Math.round(rpm),accent,redline);
+    ctx.font='bold 17px monospace';ctx.fillStyle=accent;ctx.fillText(gear,160,15);
     if(longitudinal!=null)gMeter(longitudinal,lateral);
   };
 }

@@ -16,7 +16,8 @@ export function drawDyno(canvas,car,profile){
   for(let i=0;i<=5;i++){
     const x=left+(right-left)*i/5;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
   }
-  for(const [series,color,unit] of [[1,'#f1b07a','Nm'],[2,'#dcf777','PS']]){
+  const accent=getComputedStyle(canvas).getPropertyValue('--accent').trim();
+  for(const [series,color,unit] of [[1,'#f1b07a','Nm'],[2,accent,'PS']]){
     const max=maxima[series-1];
     ctx.beginPath();
     samples.forEach((s,i)=>{

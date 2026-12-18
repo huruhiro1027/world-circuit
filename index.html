@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="blue">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -14,8 +14,8 @@
 <label>サーキット<select id="track"></select></label><label>天候<select id="weather"><option value="sun">晴れ</option><option value="cloud">曇り</option><option value="damp">小雨</option><option value="rain">雨</option></select></label><label>時間帯<select id="timeOfDay"><option value="day">昼</option><option value="night">夜</option></select></label>
 <button id="headlights" aria-pressed="false">ライト <kbd>H</kbd></button><button id="passing" title="押している間だけ点灯">パッシング <kbd>P</kbd></button><button id="rear" aria-pressed="false">後方 <kbd>B</kbd></button><button id="camera">視点 <kbd>C</kbd></button><button id="reset">再スタート <kbd>R</kbd></button><button id="garageToggle" class="accent" aria-expanded="false" aria-controls="garage">ガレージ <kbd>G</kbd></button></div></header>
 <main id="stage">
-<section id="homeScreen" aria-labelledby="homeTitle" data-theme="blue">
-  <label class="homeTheme">ホーム配色<select id="homeTheme"><option value="blue">ブルー</option><option value="green">グリーン</option></select></label>
+<section id="homeScreen" aria-labelledby="homeTitle">
+  <label class="homeTheme">ゲーム配色<select id="homeTheme"><option value="blue">ブルー</option><option value="green">グリーン</option></select></label>
   <div class="homeTrackArt" aria-hidden="true"><canvas id="homeMap" width="640" height="500"></canvas><svg class="homeTrackMotion" viewBox="0 0 640 500"><circle r="5" fill="currentColor"><animateMotion id="homeTrackLap" dur="8s" repeatCount="indefinite"/></circle></svg></div>
   <div class="homeInner"><div class="homeKicker"><div class="flag"></div><span>3D RACING SIMULATOR</span></div><h1 id="homeTitle">WORLD<br><em>CIRCUIT</em></h1>
     <div class="modeCards">

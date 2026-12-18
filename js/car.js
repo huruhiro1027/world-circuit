@@ -226,7 +226,7 @@ function measureArches(asset,model,width,length,ride,yaw){
   return result;
 }
 
-export function makeCar(v,tune,imported=null) {
+export function makeCar(v,tune,imported=null,{editableLamps=false}={}) {
   const root=new T.Group(), attitude=new T.Group(), body=new T.Group();
   root.add(attitude);
   attitude.add(body);
@@ -470,7 +470,7 @@ export function makeCar(v,tune,imported=null) {
   }
   const lampGeometry=new T.BoxGeometry(width*.12,.058,.028);
   ownedGeometry.add(lampGeometry);
-  const fogColor=/^#[0-9a-f]{6}$/i.test(tune.fogColor)?tune.fogColor:'#e6f7ff';
+  let fogColor='#e6f7ff';
   const lampMaterials=[0xe0efff,0xff7065,fogColor].map(color=>{
     const material=new T.MeshBasicMaterial({color,toneMapped:false});
     ownedMaterials.add(material);return material;
@@ -484,32 +484,52 @@ export function makeCar(v,tune,imported=null) {
   // Baked models do not expose separate tail lamp materials. Fit a thin
   // lens to the upper rear fascia, following the mesh instead of the bumper plane.
   const brakes=[];
-  const shape=['auto','bar','round','double'].includes(tune.brakeShape)?tune.brakeShape:'auto';
-  const offset=(key,min,max)=>typeof tune[key]==='number'&&Number.isFinite(tune[key])?T.MathUtils.clamp(tune[key],min,max)/100:0;
-  const dx=offset('brakeX',-25,18),dy=offset('brakeY',-30,30),dz=offset('brakeZ',-12,16);
-  const size=typeof tune.brakeSize==='number'&&Number.isFinite(tune.brakeSize)
-    ?T.MathUtils.clamp(tune.brakeSize,55,165)/100:1;
-  const stockTails=body.children.filter(child=>child.name==='StockTailLamp');
-  for(const lamp of stockTails){
-    const material=tail.clone();
-    ownedMaterials.add(material);
-    if(shape==='auto'){
-      lamp.material=material;
-      lamp.scale.x=size;lamp.scale.y=size;
-      lamp.position.x+=Math.sign(lamp.position.x)*dx;lamp.position.y+=dy;lamp.position.z-=dz;
+  let shape, lensKey, lightFlags=0, sampleRear;
+  const stockTails=body.children.filter(child=>child.name==='StockTailLamp').map(lamp=>{
+    lamp.material=tail.clone();
+    ownedMaterials.add(lamp.material);
+    return {lamp,position:lamp.position.clone()};
+  });
+  const fogLights=makeLamps(lampMaterials[2],Math.min(.31,roof*.26),length*.504,.32);
+
+  function updateLamps(settings){
+    const color=settings.fogColor;
+    fogColor=/^#[0-9a-f]{6}$/i.test(color)?color:'#e6f7ff';
+    lampMaterials[2].color.set(fogColor);
+    shape=['auto','bar','round','double'].includes(settings.brakeShape)?settings.brakeShape:'auto';
+    const offset=(key,min,max)=>Number.isFinite(settings[key])?T.MathUtils.clamp(settings[key],min,max)/100:0;
+    const dx=offset('brakeX',-25,18),dy=offset('brakeY',-30,30),dz=offset('brakeZ',-12,16);
+    const size=Number.isFinite(settings.brakeSize)?T.MathUtils.clamp(settings.brakeSize,55,165)/100:1;
+    const nextKey=[shape,dx,dy,dz,size].join("/");
+    if(nextKey===lensKey)return;
+    lensKey=nextKey;
+    for(const brake of brakes){
+      body.remove(brake);
+      ownedGeometry.delete(brake.geometry);
+      brake.geometry.dispose();
     }
+    brakes.length=0;
+    for(const {lamp,position} of stockTails){
+      lamp.visible=shape==='auto';
+      lamp.position.copy(position);
+      lamp.scale.set(1,1,1);
+    }
+    if((importedShell&&!v.animal)||(!importedShell&&shape!=='auto')){
+      sampleRear??=indexRearSurface(importedShell??body,body,length);
+      const y=(importedShell?roof*((v.id==='glb-mol'&&shape==='round')?.51:v.shape==='wagon'?.72:.67):stockTails[0]?.position.y??.7)+dy-pivot;
+      fitLenses(y,dx,dz,size);
+    }
+    if(shape==='auto')for(const {lamp,position} of stockTails){
+      lamp.scale.set(size,size,1);
+      lamp.position.set(position.x+Math.sign(position.x)*dx,position.y+dy,position.z-dz);
+    }
+    setLights(lightFlags);
   }
-  if((importedShell&&!v.animal)||(!importedShell&&shape!=='auto')){
-    const cast=new T.Raycaster(),rear=new T.Vector3(0,0,1);
-    const origin=new T.Vector3(),surfaces=[];
-    (importedShell??body).traverseVisible(object=>{if(object.isMesh)surfaces.push(object);});
-    root.updateMatrixWorld(true);
-    const y=(importedShell?roof*((v.id==='glb-mol'&&shape==='round')?.51:v.shape==='wagon'?.72:.67):stockTails[0]?.position.y??.7)+body.position.y+dy;
+
+  function fitLenses(y,dx,dz,size){
     const sample=(x,height)=>{
-      origin.set(x,height,-length*.75);
-      cast.set(origin,rear);
-      const hit=cast.intersectObjects(surfaces,false).find(item=>item.point.z<-length*.26);
-      return hit?body.worldToLocal(hit.point).add(new T.Vector3(0,0,-.02-dz)):null;
+      const z=sampleRear(x,height);
+      return Number.isFinite(z)?new T.Vector3(x,height,z-.02-dz):null;
     };
     function attach(geometry,position){
       ownedGeometry.add(geometry);
@@ -552,7 +572,7 @@ export function makeCar(v,tune,imported=null) {
     }
     for(const sign of [-1,1]){
       const center=sign*(width*.33+dx);
-      const fallback=new T.Vector3(center,y-body.position.y,-length*.49-dz);
+      const fallback=new T.Vector3(center,y,-length*.49-dz);
       if(shape==='round'){
         const lens=roundLens(center,y,sign);
         if(lens)attach(lens);
@@ -581,20 +601,76 @@ export function makeCar(v,tune,imported=null) {
       }
     }
   }
-  const fogLights=makeLamps(lampMaterials[2],Math.min(.31,roof*.26),length*.504,.32);
   function setLights(flags){
+    lightFlags=flags;
     for(const lamp of headlights)lamp.visible=Boolean(flags&3);
     for(const lamp of brakes)lamp.visible=Boolean(flags&4);
-    if(shape==='auto')for(const lamp of stockTails){
+    if(shape==='auto')for(const {lamp} of stockTails){
       lamp.material.emissive.setHex(flags&4?0xff5041:0x710000);
       lamp.material.emissiveIntensity=flags&4?3.1:.7;
     }
     for(const lamp of fogLights)lamp.visible=Boolean(flags&8);
   }
-  return {root,attitude,pose,puff,setLights,fogColor,wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){
+  updateLamps(tune);
+  if(!editableLamps)sampleRear=null;
+  return {root,attitude,pose,puff,setLights,updateLamps,get fogColor(){return fogColor;},wheels,eye,colored,width,length,height:roof,sideways,detected:arches||v.wheelFit?4:Object.keys(removedWheels).length,dispose(){
     ownedMaterials.forEach(material=>material.dispose());
     ownedGeometry.forEach(geometry=>geometry.dispose());
   }};
+}
+
+// Index the rear triangles in body space once. Moving a lamp only samples
+// triangles in the cells directly behind it, even on a dense imported mesh.
+function indexRearSurface(shell,body,length){
+  const cellSize=.12,cells=new Map(),rearLimit=-length*.26;
+  const cell=value=>Math.floor(value/cellSize);
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+  const matrix=new T.Matrix4();
+  body.updateWorldMatrix(true,true);
+  const inverse=body.matrixWorld.clone().invert();
+  shell.traverseVisible(mesh=>{
+    const geometry=mesh.geometry,position=geometry?.attributes.position;
+    if(!mesh.isMesh||!position)return;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const box=geometry.boundingBox;
+    matrix.multiplyMatrices(inverse,mesh.matrixWorld);
+    if(box.clone().applyMatrix4(matrix).min.z>=rearLimit)return;
+    const winding=Math.sign(matrix.determinant());
+    const index=geometry.index,count=index?.count??position.count;
+    const start=geometry.drawRange.start,end=Math.min(count,start+geometry.drawRange.count);
+    const groups=Array.isArray(mesh.material)?geometry.groups:[{start,count:end-start,materialIndex:0}];
+    for(const group of groups){
+      const material=Array.isArray(mesh.material)?mesh.material[group.materialIndex]:mesh.material;
+      if(!material)continue;
+      for(let i=Math.max(start,group.start);i+2<Math.min(end,group.start+group.count);i+=3){
+        mesh.getVertexPosition(index?index.getX(i):i,a).applyMatrix4(matrix);
+        mesh.getVertexPosition(index?index.getX(i+1):i+1,b).applyMatrix4(matrix);
+        mesh.getVertexPosition(index?index.getX(i+2):i+2,c).applyMatrix4(matrix);
+        if(Math.min(a.z,b.z,c.z)>=rearLimit)continue;
+        const abX=b.x-a.x,abY=b.y-a.y,acX=c.x-a.x,acY=c.y-a.y;
+        const det=abX*acY-abY*acX;
+        if(Math.abs(det)<1e-10||(material.side===T.FrontSide&&det*winding>0)||(material.side===T.BackSide&&det*winding<0))continue;
+        const triangle={x:a.x,y:a.y,z:a.z,abX,abY,abZ:b.z-a.z,acX,acY,acZ:c.z-a.z,invDet:1/det};
+        const maxX=cell(Math.max(a.x,b.x,c.x)),maxY=cell(Math.max(a.y,b.y,c.y));
+        for(let ix=cell(Math.min(a.x,b.x,c.x));ix<=maxX;ix++)for(let iy=cell(Math.min(a.y,b.y,c.y));iy<=maxY;iy++){
+          const key=ix+','+iy;
+          if(!cells.has(key))cells.set(key,[]);
+          cells.get(key).push(triangle);
+        }
+      }
+    }
+  });
+  return (x,y)=>{
+    let closest=Infinity;
+    for(const t of cells.get(cell(x)+','+cell(y))??[]){
+      const dx=x-t.x,dy=y-t.y;
+      const u=(dx*t.acY-dy*t.acX)*t.invDet,v=(t.abX*dy-t.abY*dx)*t.invDet;
+      if(u<0||v<0||u+v>1)continue;
+      const z=t.z+u*t.abZ+v*t.acZ;
+      if(z<rearLimit&&z>=-length*.75)closest=Math.min(z,closest);
+    }
+    return closest;
+  };
 }
 
 const loader=new GLTFLoader();

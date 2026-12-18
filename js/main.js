@@ -690,6 +690,7 @@ async function start(){
   let drag=null,tune=readTune(),accumulator=0;
   const map=setupMap();
   const drawGauges=makeGauges($('gauges'));
+  let uiAccent='#9fe4ff';
   const axisY=new T.Vector3(0,1,0),target=new T.Vector3(),eye=new T.Vector3();
   const roadRotation=new T.Euler(0,0,0,'YXZ');
   function alignCircleCar(root,heading){
@@ -762,8 +763,8 @@ async function start(){
     carSpec.engine=engineProfile(carSpec);
     raceStatus();
     showBindings();
-    const next=makeCar(data,tune,source);
-    const preview=makeCar(data,tune,source);
+    const next=makeCar(data,tune,source,{editableLamps:true});
+    const preview=makeCar(data,tune,source,{editableLamps:true});
     if(roadCar){world.remove(roadCar.root);roadCar.dispose();}
     if(displayCar){garageScene.remove(displayCar.root);displayCar.dispose();}
     roadCar=next;displayCar=preview;sun.shadow.needsUpdate=true;
@@ -908,13 +909,30 @@ async function start(){
   function setSiren(on){tune.sirenOn=on;syncSiren();writeTune(tune);if(on)void audio.enable();}
   $('sirenSwitch').onchange=e=>setSiren(e.target.checked);
   $('sirenDrive').onclick=e=>{setSiren(!tune.sirenOn);e.currentTarget.blur();};
-  for(const name of ['brakeShape','brakeX','brakeY','brakeZ','brakeSize','fogColor'])$(name).onchange=()=>{
+  let lampUpdate=0;
+  function applyLampSettings(){
+    cancelAnimationFrame(lampUpdate);
+    lampUpdate=0;
+    roadCar.updateLamps(tune);
+    displayCar.updateLamps(tune);
+  }
+  for(const name of ['brakeShape','brakeX','brakeY','brakeZ','brakeSize','fogColor']){
     const field=$(name);
-    if(field.type==='number'||field.type==='range'){
-      tune[name]=T.MathUtils.clamp(Number(field.value)||0,Number(field.min),Number(field.max));field.value=tune[name];
-    }else tune[name]=field.value;
+    field.onchange=()=>{
+      if(field.type==='number'||field.type==='range'){
+        const value=field.valueAsNumber;
+        tune[name]=Number.isFinite(value)?T.MathUtils.clamp(value,Number(field.min),Number(field.max)):tune[name];
+        field.value=tune[name];
+      }else tune[name]=field.value;
+      $('brakeSizeOut').textContent=tune.brakeSize+'%';
+      applyLampSettings();
+      writeTune(tune);
+    };
+  }
+  $('brakeSize').oninput=({target})=>{
+    tune.brakeSize=target.valueAsNumber;
     $('brakeSizeOut').textContent=tune.brakeSize+'%';
-    rebuildCar();
+    if(!lampUpdate)lampUpdate=requestAnimationFrame(applyLampSettings);
   };
   $('flameColor').onchange=e=>{tune.flameColor=e.target.value;writeTune(tune);};
   for(const name of ['abs','tcs'])$(name).onchange=e=>{tune[name]=e.target.checked;writeTune(tune);};
@@ -1301,9 +1319,10 @@ async function start(){
       const path=course.points.filter((_,i)=>i%4===0).map((p,i)=>(i?'L':'M')+point(p).map(v=>v.toFixed(1)).join(' ')).join(' ')+' Z';
       $('homeTrackLap').setAttribute('path',path);
     }
+    cv.dataset.renderedCourse=index;
     ctx.clearRect(0,0,cv.width,cv.height);ctx.beginPath();
     course.points.forEach((p,i)=>i?ctx.lineTo(...point(p)):ctx.moveTo(...point(p)));
-    if(!course.config.straight&&!course.config.stage)ctx.closePath();ctx.strokeStyle=cv.id==='homeMap'?getComputedStyle($('homeScreen')).getPropertyValue('--home-accent').trim():'#dcf777';ctx.lineWidth=thumb?8:3;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
+    if(!course.config.straight&&!course.config.stage)ctx.closePath();ctx.strokeStyle=uiAccent;ctx.lineWidth=thumb?8:3;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
     ctx.beginPath();ctx.arc(...point(course.points[course.config.start??0]),thumb?12:5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
     if(course.config.stage){
       ctx.beginPath();ctx.arc(...point(course.points[course.config.finish]),thumb?12:5,0,Math.PI*2);
@@ -1494,7 +1513,7 @@ async function start(){
     }
     renderer.setViewport(0,0,viewport.width,viewport.height);
     renderer.render(world,camera);
-    map.draw(drive);
+    map.draw(drive,[],uiAccent);
     const spatial=trackside?passbyAudio(roadCar.root.position,camera.position,drive.heading,drive.u,drive.v):{};
     spatial.silent=playback.paused;
     spatial.siren=pedals.sirenOn?carSpec.siren:null;
@@ -1512,7 +1531,7 @@ async function start(){
     }
     $('time').textContent=timeText(playback.time);
     $('lap').textContent=String(drive.lap).padStart(2,'0');
-    drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText());
+    drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),undefined,undefined,uiAccent);
   }
   function updateSonicNotice(inGarage=false){
     const sonic=!inGarage&&Math.hypot(drive.u,drive.v)>=343;
@@ -1736,13 +1755,13 @@ async function start(){
           drivingView.mirror(renderer,roadCar,{x:(viewport.width-width)/2,y:viewport.height-frame.offsetTop-frame.clientTop-height,width,height},now);
         }
       }finally{roadCar.root.visible=visible;}
-      drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral);
+      drawGauges(carSpec,Math.hypot(drive.u,drive.v)*3.6,drive.rpm,gearText(),longitudinal,lateral,uiAccent);
       if(now>=nextHud){
         nextHud=now+1000/30;
         const markers=[];
         if(referenceGhost?.root.visible)markers.push({position:referenceGhost.root.position,color:'#5bd7ff'});
         for(const {car} of ghosts.values())if(car.root.visible)markers.push({position:car.root.position,color:'#ff9960'});
-        map.draw(drive,markers);
+        map.draw(drive,markers,uiAccent);
         $('km').textContent=String(Math.round(Math.hypot(drive.u,drive.v)*3.6)).padStart(3,'0');
         $('lap').textContent=String(drive.lap).padStart(2,'0');
         $('time').textContent=timeText(drive.elapsed);
@@ -1772,8 +1791,13 @@ async function start(){
   function setHomeTheme(theme){
     const selected=theme==='green'?'green':'blue';
     themeControl.value=selected;
-    $('homeScreen').dataset.theme=selected;
+    document.documentElement.dataset.theme=selected;
+    uiAccent=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
     drawCoursePreview(0,$('homeMap'));
+    for(const canvas of document.querySelectorAll('canvas[data-rendered-course]:not(#homeMap)')){
+      drawCoursePreview(Number(canvas.dataset.renderedCourse),canvas);
+    }
+    refreshTuning(carSpec,tune);
   }
   let theme='blue';
   try{theme=localStorage.getItem('wc-home-theme')??'blue';}catch{}
@@ -1813,7 +1837,7 @@ function setupMap(){
         ink.fillRect(p.x*scale+offsetX-3,p.z*scale+offsetZ-3,6,6);
       }
     },
-    draw(state,markers=[]){
+    draw(state,markers,accent){
       ctx.clearRect(0,0,w,h);
       ctx.drawImage(layer,0,0,w,h);
       for(const {position,color} of markers){
@@ -1821,7 +1845,7 @@ function setupMap(){
         ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#131c21';ctx.lineWidth=1.1;ctx.stroke();
       }
       ctx.beginPath();ctx.arc(state.x*scale+offsetX,state.z*scale+offsetZ,4.6,0,Math.PI*2);
-      ctx.fillStyle='#ddf886';ctx.fill();ctx.strokeStyle='#131c21';ctx.lineWidth=1.1;ctx.stroke();
+      ctx.fillStyle=accent;ctx.fill();ctx.strokeStyle='#131c21';ctx.lineWidth=1.1;ctx.stroke();
     }
   };
 }
